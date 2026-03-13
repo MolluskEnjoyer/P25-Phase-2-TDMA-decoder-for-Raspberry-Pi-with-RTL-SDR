@@ -1,0 +1,27 @@
+# Build artifacts
+*.o
+*.exe
+p25p2_decoder
+
+# Debug / build logs
+debugg.txt
+*.log
+
+# Cached RadioReference data
+rr_tg_*.csv
+
+# Editor / IDE
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# SSH keys (NEVER commit these)
+*.pem
+*.key
+id_*
