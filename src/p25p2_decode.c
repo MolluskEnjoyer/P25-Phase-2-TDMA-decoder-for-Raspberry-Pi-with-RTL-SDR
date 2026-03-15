@@ -95,6 +95,12 @@ void decoder_set_voice_callback(p25p2_decoder_t *dec, voice_callback_t cb, void 
     dec->voice_callback_data = user_data;
 }
 
+void decoder_set_ptt_callback(p25p2_decoder_t *dec, ptt_callback_t cb, void *user_data)
+{
+    dec->ptt_callback = cb;
+    dec->ptt_callback_data = user_data;
+}
+
 /* ---- Output Helper ---- */
 
 static void decoder_output(p25p2_decoder_t *dec, int timeslot, const char *fmt, ...)
@@ -202,6 +208,8 @@ static void parse_mac_message(p25p2_decoder_t *dec, const timeslot_t *ts,
         dec->ts_state[ts_num].active_call = true;
         dec->ts_state[ts_num].current_source = src;
         dec->ts_state[ts_num].current_group = grp;
+        if (dec->ptt_callback)
+            dec->ptt_callback(true, (uint16_t)grp, src, dec->ptt_callback_data);
     }
 
     /* End Push-to-talk - 0x01 */
@@ -210,6 +218,11 @@ static void parse_mac_message(p25p2_decoder_t *dec, const timeslot_t *ts,
         uint32_t src = (bit_length >= 80) ? bits_to_int(data, off, 24) : 0;
 
         decoder_output(dec, ts_num, "  END_PTT: SRC=%u", src);
+
+        /* Fire callback before clearing state so group_id is still available */
+        if (dec->ptt_callback)
+            dec->ptt_callback(false, (uint16_t)dec->ts_state[ts_num].current_group,
+                              src, dec->ptt_callback_data);
 
         dec->ts_state[ts_num].active_call = false;
         dec->ts_state[ts_num].current_source = 0;

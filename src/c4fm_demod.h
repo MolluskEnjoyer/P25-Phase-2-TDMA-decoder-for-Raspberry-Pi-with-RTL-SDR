@@ -29,8 +29,22 @@
 /* FIR filter for C4FM */
 #define C4FM_FIR_TAPS   51
 
+/* Pre-FM-demod IQ channel filter.
+ * Narrows the 48 kHz IF bandwidth to ~7 kHz BEFORE the FM discriminator.
+ * This prevents wideband noise from overwhelming the signal in the
+ * nonlinear FM demod (FM capture/threshold effect). ~8 dB SNR gain.
+ * op25 uses freq_xlating_fir_filter_ccf at 7 kHz cutoff for the same purpose. */
+#define C4FM_CHAN_FIR_TAPS  31
+
 typedef struct {
-    /* Filter state */
+    /* IQ channel filter (pre-FM-demod lowpass to narrow noise bandwidth) */
+    float chan_taps[C4FM_CHAN_FIR_TAPS];
+    float chan_hist_i[C4FM_CHAN_FIR_TAPS];
+    float chan_hist_q[C4FM_CHAN_FIR_TAPS];
+    int chan_head;
+    int chan_ntaps;
+
+    /* Post-FM-demod filter state */
     float fir_taps[C4FM_FIR_TAPS];
     float fir_hist[C4FM_FIR_TAPS];
     int fir_head;
@@ -53,9 +67,21 @@ typedef struct {
     float prev_sample;
     float prev_mid;
 
-    /* AGC */
-    float gain;
-    float agc_target;
+    /* DC removal (IIR high-pass to remove frequency offset).
+     * Alpha must be very small (~0.001 → 7.6 Hz cutoff) to avoid
+     * tracking the C4FM modulation at 4800 baud. */
+    float dc_est;
+    float dc_alpha;
+
+    /* Diagnostic statistics (reset every diag_interval symbols) */
+    int diag_counter;
+    int diag_interval;
+    int diag_sym_count;
+    float diag_fm_sum;
+    float diag_fm_sum_sq;
+    float diag_fm_max;
+    float diag_fm_min;
+    int diag_dibit_hist[4];
 
     /* Output callback */
     dibit_callback_t callback;

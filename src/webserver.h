@@ -21,6 +21,29 @@
 #define WEB_LOG_LINES       200
 #define WEB_LOG_LINE_LEN    256
 
+/* Maximum line length for data lines (WBSPECTRUM, WATERFALL, CHANNELS).
+ * A 512-bin WATERFALL line can be ~2100 chars.  Use 4096 for margin. */
+#define DATA_LINE_MAX       4096
+
+/* Waterfall ring buffer (pre-decimation wideband FFT rows) */
+#define WF_ROWS             200     /* scrollback depth */
+#define WF_COLS             512     /* bins per row — must match WF_FFT_BINS in fft.h */
+
+/* Channel table entries (populated from CHANNELS: lines) */
+#define MAX_WEB_CHANNELS    16
+#define WEB_CHAN_STR_LEN    64
+
+typedef struct {
+    char status[16];                 /* CONTROL, ACTIVE, CALL, IDLE */
+    char decoder[16];                /* P25-1, P25-2, NBFM */
+    char from_str[32];               /* source radio ID or --- */
+    char to_str[32];                 /* talkgroup ID or --- */
+    char alias[WEB_CHAN_STR_LEN];    /* talkgroup alias or --- */
+    char channel_str[16];            /* channel number or --- */
+    double frequency;                /* MHz */
+    char name[WEB_CHAN_STR_LEN];     /* channel name */
+} web_channel_entry_t;
+
 /* Web server state */
 typedef struct {
     /* Server */
@@ -48,6 +71,29 @@ typedef struct {
     /* Decoder status */
     uint16_t active_tg;
     uint32_t active_freq;
+
+    /* FFT spectrum bins (0-99 scaled, 64 bins) — narrow-band (legacy) */
+    int spectrum_bins[64];
+    bool spectrum_valid;
+
+    /* Wideband spectrum bins (0-99 scaled, WF_COLS=512 bins, pre-decimation) */
+    int wideband_bins[WF_COLS];
+    bool wideband_valid;
+
+    /* Tuner metadata for frequency axis display */
+    double tuner_center_freq;       /* Hz — SDR center frequency */
+    double tuner_sample_rate;       /* Hz — SDR capture sample rate (= display bandwidth) */
+
+    /* Waterfall */
+    uint8_t wf_data[WF_ROWS][WF_COLS];     /* ring buffer of FFT rows */
+    int wf_write_pos;                        /* next row to write */
+    int wf_count;                            /* total rows stored (max WF_ROWS) */
+    int wf_seq;                              /* monotonic sequence number */
+    bool wf_enabled;                         /* controlled by web UI toggle */
+
+    /* Channel table */
+    web_channel_entry_t channels[MAX_WEB_CHANNELS];
+    int channel_count;
 } web_server_t;
 
 /* Initialize web server state */

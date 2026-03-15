@@ -91,6 +91,12 @@ typedef void (*voice_callback_t)(const uint8_t *ts_bits, int duid,
                                  int timeslot, uint16_t group_id,
                                  uint32_t source_id, void *user_data);
 
+/* PTT state callback: called on Push-to-talk / End Push-to-talk MAC messages.
+ * is_ptt: true for PTT, false for END_PTT
+ * group_id: talkgroup (from PTT), source_id: source radio */
+typedef void (*ptt_callback_t)(bool is_ptt, uint16_t group_id,
+                               uint32_t source_id, void *user_data);
+
 /* Main decoder context */
 typedef struct {
     decoder_state_t ts_state[2];    /* State for timeslot 1 and 2 */
@@ -103,8 +109,10 @@ typedef struct {
     /* Output callbacks */
     message_callback_t message_callback;
     voice_callback_t voice_callback;
+    ptt_callback_t ptt_callback;
     void *callback_data;
     void *voice_callback_data;
+    void *ptt_callback_data;
 
     /* Back-reference to framer for scramble updates */
     p25p2_framer_t *framer;
@@ -116,6 +124,7 @@ void decoder_init(p25p2_decoder_t *dec, p25p2_framer_t *framer, bool auto_scramb
 void decoder_process_fragment(p25p2_decoder_t *dec, superframe_fragment_t *fragment);
 void decoder_set_message_callback(p25p2_decoder_t *dec, message_callback_t cb, void *user_data);
 void decoder_set_voice_callback(p25p2_decoder_t *dec, voice_callback_t cb, void *user_data);
+void decoder_set_ptt_callback(p25p2_decoder_t *dec, ptt_callback_t cb, void *user_data);
 void decoder_reset(p25p2_decoder_t *dec);
 
 /* DUID name lookup */

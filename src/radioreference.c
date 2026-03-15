@@ -16,12 +16,23 @@
 
 /* ---- SOAP envelope templates ---- */
 
+/*
+ * Bare SOAP envelope matching SDRTrunk's Jackson XmlMapper output exactly.
+ * SDRTrunk (DSheirer/radio-reference-api) uses:
+ *   <Envelope><Header/><Body><methodName>...</methodName></Body></Envelope>
+ * with NO SOAP namespace prefixes, NO xsi:type attributes.
+ * This bare format is confirmed working with the RadioReference PHP SoapServer.
+ */
 #define SOAP_HEADER \
     "<Envelope><Header/><Body>"
 
 #define SOAP_FOOTER \
     "</Body></Envelope>"
 
+/*
+ * Auth block — uses %s for pre-escaped username and password.
+ * Callers MUST xml_escape credentials before snprintf'ing into this.
+ */
 #define SOAP_AUTH \
     "<authInfo>" \
     "<appKey>" RR_APP_KEY "</appKey>" \
@@ -32,7 +43,7 @@
     "</authInfo>"
 
 /* Maximum SOAP request/response sizes */
-#define MAX_REQUEST_SIZE    4096
+#define MAX_REQUEST_SIZE    8192
 #define MAX_RESPONSE_SIZE   (2 * 1024 * 1024)  /* 2 MB for large talkgroup lists */
 
 /* ---- curl write callback ---- */
@@ -100,6 +111,25 @@ static void xml_decode_entities(char *s)
     *w = '\0';
 }
 
+/* Encode XML special characters — MUST be used before inserting user strings
+ * (username, password) into SOAP XML to prevent broken XML and injection. */
+static void xml_escape_string(const char *src, char *dst, size_t dst_size)
+{
+    size_t i = 0;
+    while (*src && i < dst_size - 6) {  /* worst case: &quot; = 6 chars */
+        switch (*src) {
+            case '&':  memcpy(dst + i, "&amp;", 5);  i += 5; break;
+            case '<':  memcpy(dst + i, "&lt;", 4);   i += 4; break;
+            case '>':  memcpy(dst + i, "&gt;", 4);   i += 4; break;
+            case '"':  memcpy(dst + i, "&quot;", 6);  i += 6; break;
+            case '\'': memcpy(dst + i, "&apos;", 6);  i += 6; break;
+            default:   dst[i++] = *src; break;
+        }
+        src++;
+    }
+    dst[i] = '\0';
+}
+
 /* Find next occurrence of an XML element block, return pointer past the close tag */
 static const char *xml_next_element(const char *xml, const char *tag)
 {
@@ -110,7 +140,7 @@ static const char *xml_next_element(const char *xml, const char *tag)
 
 /* ---- SOAP request execution ---- */
 
-static int soap_request(const char *body, response_buf_t *resp)
+static int soap_request(const char *body, const char *method_name, response_buf_t *resp)
 {
     CURL *curl = curl_easy_init();
     if (!curl) {
@@ -118,8 +148,29 @@ static int soap_request(const char *body, response_buf_t *resp)
         return -1;
     }
 
+    /* Debug: log the outbound SOAP XML (mask password) */
+    fprintf(stderr, "RadioReference: >>> %s request (%zu bytes)\n",
+            method_name, strlen(body));
+    /* Print body but mask password value for security */
+    {
+        const char *pw_start = strstr(body, "<password");
+        const char *pw_end = pw_start ? strstr(pw_start, "</password>") : NULL;
+        if (pw_start && pw_end) {
+            fprintf(stderr, "RadioReference: >>> %.200s...<password>****</password>...%s\n",
+                    body, pw_end + 11);
+        } else {
+            fprintf(stderr, "RadioReference: >>> %.500s\n", body);
+        }
+    }
+
     struct curl_slist *headers = NULL;
     headers = curl_slist_append(headers, "Content-Type: text/xml;charset=UTF-8");
+
+    /* SOAPAction header - required for this server */
+    char soap_action_hdr[256];
+    snprintf(soap_action_hdr, sizeof(soap_action_hdr),
+             "SOAPAction: \"http://api.radioreference.com/soap2#%s\"", method_name);
+    headers = curl_slist_append(headers, soap_action_hdr);
 
     curl_easy_setopt(curl, CURLOPT_URL, RR_API_URL);
     curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body);
@@ -128,14 +179,30 @@ static int soap_request(const char *body, response_buf_t *resp)
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, resp);
     curl_easy_setopt(curl, CURLOPT_TIMEOUT, 30L);
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "io.github.dsheirer.rrapi");
+    curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);   /* follow HTTP redirects */
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);   /* Pi may lack CA bundle */
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
 
     CURLcode res = curl_easy_perform(curl);
+
+    long http_code = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &http_code);
+
     curl_slist_free_all(headers);
     curl_easy_cleanup(curl);
 
     if (res != CURLE_OK) {
-        fprintf(stderr, "RadioReference: HTTP request failed: %s\n",
-                curl_easy_strerror(res));
+        fprintf(stderr, "RadioReference: HTTP request failed (%s): %s\n",
+                method_name, curl_easy_strerror(res));
+        return -1;
+    }
+
+    fprintf(stderr, "RadioReference: <<< %s HTTP %ld (%zu bytes)\n",
+            method_name, http_code, resp->size);
+
+    if (http_code != 200) {
+        fprintf(stderr, "RadioReference: HTTP %ld for %s\n", http_code, method_name);
+        fprintf(stderr, "RadioReference: Response: %.800s\n", resp->data);
         return -1;
     }
 
@@ -144,9 +211,10 @@ static int soap_request(const char *body, response_buf_t *resp)
         char faultstr[512] = {0};
         xml_find_tag(resp->data, "faultstring", faultstr, sizeof(faultstr));
         if (faultstr[0])
-            fprintf(stderr, "RadioReference: API fault: %s\n", faultstr);
+            fprintf(stderr, "RadioReference: API fault (%s): %s\n", method_name, faultstr);
         else
-            fprintf(stderr, "RadioReference: Unknown SOAP fault in response\n");
+            fprintf(stderr, "RadioReference: Unknown SOAP fault for %s\n", method_name);
+        fprintf(stderr, "RadioReference: Response: %.800s\n", resp->data);
         return -2;
     }
 
@@ -166,10 +234,14 @@ static char *build_soap(const char *method_body)
 
 int rr_login_ex(const rr_credentials_t *creds, char *expires_out, size_t expires_sz)
 {
+    char esc_user[256], esc_pass[256];
+    xml_escape_string(creds->username, esc_user, sizeof(esc_user));
+    xml_escape_string(creds->password, esc_pass, sizeof(esc_pass));
+
     char method[MAX_REQUEST_SIZE];
     snprintf(method, sizeof(method),
              "<getUserData>" SOAP_AUTH "</getUserData>",
-             creds->username, creds->password);
+             esc_user, esc_pass);
 
     char *envelope = build_soap(method);
     if (!envelope) return -1;
@@ -180,7 +252,7 @@ int rr_login_ex(const rr_credentials_t *creds, char *expires_out, size_t expires
     resp.capacity = MAX_RESPONSE_SIZE;
     if (!resp.data) { free(envelope); return -1; }
 
-    int rc = soap_request(envelope, &resp);
+    int rc = soap_request(envelope, "getUserData", &resp);
     free(envelope);
 
     if (rc == 0) {
@@ -217,13 +289,18 @@ int rr_get_county_systems(const rr_credentials_t *creds, int county_id,
 {
     memset(out, 0, sizeof(*out));
 
+    char esc_user[256], esc_pass[256];
+    xml_escape_string(creds->username, esc_user, sizeof(esc_user));
+    xml_escape_string(creds->password, esc_pass, sizeof(esc_pass));
+
+    /* Step 1: Call getCountyInfo to get nested category/subcategory/sid structure */
     char method[MAX_REQUEST_SIZE];
     snprintf(method, sizeof(method),
              "<getCountyInfo>"
+             "<ctid>%d</ctid>"
              SOAP_AUTH
-             "<request>%d</request>"
              "</getCountyInfo>",
-             creds->username, creds->password, county_id);
+             county_id, esc_user, esc_pass);
 
     char *envelope = build_soap(method);
     if (!envelope) return -1;
@@ -234,40 +311,127 @@ int rr_get_county_systems(const rr_credentials_t *creds, int county_id,
     resp.capacity = MAX_RESPONSE_SIZE;
     if (!resp.data) { free(envelope); return -1; }
 
-    int rc = soap_request(envelope, &resp);
+    int rc = soap_request(envelope, "getCountyInfo", &resp);
     free(envelope);
 
     if (rc != 0) { free(resp.data); return rc; }
 
-    /* Parse system entries from response */
+    /* Step 2: Extract unique <sid> values from nested response.
+     * The getCountyInfo response nests sids inside:
+     *   <cats><item><subcats><item><sids><item><sid>NNN</sid></item></sids>
+     * We scan for all <sid>NNN</sid> occurrences and deduplicate. */
+    int unique_sids[RR_MAX_SYSTEMS];
+    int num_unique = 0;
     const char *pos = resp.data;
-    while (out->num_systems < RR_MAX_SYSTEMS) {
-        pos = xml_next_element(pos, "sysid");
-        if (!pos) break;
+    char val[256];
 
-        rr_system_t *sys = &out->systems[out->num_systems];
-        char val[256];
+    while (num_unique < RR_MAX_SYSTEMS) {
+        const char *sid_open = strstr(pos, "<sid>");
+        if (!sid_open) break;
+        sid_open += 5; /* skip "<sid>" (5 chars) */
 
-        if (xml_find_tag(pos, "sysid", val, sizeof(val)))
-            sys->system_id = atoi(val);
-        if (xml_find_tag(pos, "sName", val, sizeof(val))) {
-            strncpy(sys->name, val, sizeof(sys->name) - 1);
-            xml_decode_entities(sys->name);
+        const char *sid_close = strstr(sid_open, "</sid>");
+        if (!sid_close) break;
+
+        size_t slen = (size_t)(sid_close - sid_open);
+        if (slen > 0 && slen < sizeof(val)) {
+            memcpy(val, sid_open, slen);
+            val[slen] = '\0';
+            int sid_val = atoi(val);
+
+            if (sid_val > 0) {
+                /* Check for duplicates */
+                int dup = 0;
+                for (int i = 0; i < num_unique; i++) {
+                    if (unique_sids[i] == sid_val) { dup = 1; break; }
+                }
+                if (!dup) {
+                    unique_sids[num_unique++] = sid_val;
+                }
+            }
         }
-        if (xml_find_tag(pos, "sTypeName", val, sizeof(val))) {
-            strncpy(sys->type_name, val, sizeof(sys->type_name) - 1);
-        }
-
-        if (sys->system_id > 0)
-            out->num_systems++;
-
-        /* Advance past this element */
-        const char *next = strstr(pos + 1, "<sysid");
-        if (!next) break;
-        pos = next;
+        pos = sid_close + 6; /* skip "</sid>" */
     }
 
     free(resp.data);
+
+    fprintf(stderr, "RadioReference: Found %d unique system(s) in county %d\n",
+            num_unique, county_id);
+
+    /* Step 3: For each unique sid, call getTrsDetails to get system name */
+    for (int i = 0; i < num_unique && out->num_systems < RR_MAX_SYSTEMS; i++) {
+        rr_system_t *sys = &out->systems[out->num_systems];
+        memset(sys, 0, sizeof(*sys));
+        sys->system_id = unique_sids[i];
+
+        snprintf(method, sizeof(method),
+                 "<getTrsDetails>"
+                 "<sid>%d</sid>"
+                 SOAP_AUTH
+                 "</getTrsDetails>",
+                 unique_sids[i], esc_user, esc_pass);
+
+        char *detail_env = build_soap(method);
+        if (!detail_env) {
+            /* Still add the system with just the ID */
+            snprintf(sys->name, sizeof(sys->name), "System %d", unique_sids[i]);
+            out->num_systems++;
+            continue;
+        }
+
+        response_buf_t dresp;
+        dresp.data = malloc(MAX_RESPONSE_SIZE);
+        dresp.size = 0;
+        dresp.capacity = MAX_RESPONSE_SIZE;
+        if (!dresp.data) {
+            free(detail_env);
+            snprintf(sys->name, sizeof(sys->name), "System %d", unique_sids[i]);
+            out->num_systems++;
+            continue;
+        }
+
+        rc = soap_request(detail_env, "getTrsDetails", &dresp);
+        free(detail_env);
+
+        if (rc == 0) {
+            /* Parse system name from getTrsDetails response */
+            if (xml_find_tag(dresp.data, "sName", val, sizeof(val))) {
+                strncpy(sys->name, val, sizeof(sys->name) - 1);
+                sys->name[sizeof(sys->name) - 1] = '\0';
+                xml_decode_entities(sys->name);
+            } else {
+                snprintf(sys->name, sizeof(sys->name), "System %d", unique_sids[i]);
+            }
+
+            /* Parse P25 WACN and system ID from <sysid> block */
+            if (xml_find_tag(dresp.data, "wacn", val, sizeof(val)))
+                sys->wacn = (int)strtol(val, NULL, 16);
+            /* The nested <sysid> inside getTrsDetails is the hex P25 sysid */
+            {
+                const char *sysid_block = strstr(dresp.data, "<sysid>");
+                /* Skip outer <sysid> that contains <item> children */
+                const char *inner = sysid_block ? strstr(sysid_block + 7, "<sysid>") : NULL;
+                if (inner) {
+                    inner += 7;
+                    const char *end = strstr(inner, "</sysid>");
+                    if (end) {
+                        size_t l = (size_t)(end - inner);
+                        if (l < sizeof(val)) {
+                            memcpy(val, inner, l);
+                            val[l] = '\0';
+                            sys->system_num = (int)strtol(val, NULL, 16);
+                        }
+                    }
+                }
+            }
+        } else {
+            snprintf(sys->name, sizeof(sys->name), "System %d", unique_sids[i]);
+        }
+
+        free(dresp.data);
+        out->num_systems++;
+    }
+
     return 0;
 }
 
@@ -276,16 +440,20 @@ int rr_get_talkgroups(const rr_credentials_t *creds, int system_id,
 {
     memset(out, 0, sizeof(*out));
 
+    char esc_user[256], esc_pass[256];
+    xml_escape_string(creds->username, esc_user, sizeof(esc_user));
+    xml_escape_string(creds->password, esc_pass, sizeof(esc_pass));
+
     char method[MAX_REQUEST_SIZE];
     snprintf(method, sizeof(method),
              "<getTrsTalkgroups>"
-             SOAP_AUTH
              "<sid>%d</sid>"
              "<tgCid>0</tgCid>"
              "<tgTag>0</tgTag>"
              "<tgDec>0</tgDec>"
+             SOAP_AUTH
              "</getTrsTalkgroups>",
-             creds->username, creds->password, system_id);
+             system_id, esc_user, esc_pass);
 
     char *envelope = build_soap(method);
     if (!envelope) return -1;
@@ -296,7 +464,7 @@ int rr_get_talkgroups(const rr_credentials_t *creds, int system_id,
     resp.capacity = MAX_RESPONSE_SIZE;
     if (!resp.data) { free(envelope); return -1; }
 
-    int rc = soap_request(envelope, &resp);
+    int rc = soap_request(envelope, "getTrsTalkgroups", &resp);
     free(envelope);
 
     if (rc != 0) { free(resp.data); return rc; }
@@ -358,13 +526,17 @@ int rr_get_sites(const rr_credentials_t *creds, int system_id,
 {
     memset(out, 0, sizeof(*out));
 
+    char esc_user[256], esc_pass[256];
+    xml_escape_string(creds->username, esc_user, sizeof(esc_user));
+    xml_escape_string(creds->password, esc_pass, sizeof(esc_pass));
+
     char method[MAX_REQUEST_SIZE];
     snprintf(method, sizeof(method),
              "<getTrsSites>"
-             SOAP_AUTH
              "<sid>%d</sid>"
+             SOAP_AUTH
              "</getTrsSites>",
-             creds->username, creds->password, system_id);
+             system_id, esc_user, esc_pass);
 
     char *envelope = build_soap(method);
     if (!envelope) return -1;
@@ -375,7 +547,7 @@ int rr_get_sites(const rr_credentials_t *creds, int system_id,
     resp.capacity = MAX_RESPONSE_SIZE;
     if (!resp.data) { free(envelope); return -1; }
 
-    int rc = soap_request(envelope, &resp);
+    int rc = soap_request(envelope, "getTrsSites", &resp);
     free(envelope);
 
     if (rc != 0) { free(resp.data); return rc; }
@@ -443,13 +615,17 @@ int rr_get_zipinfo(const rr_credentials_t *creds, int zipcode,
 {
     memset(out, 0, sizeof(*out));
 
+    char esc_user[256], esc_pass[256];
+    xml_escape_string(creds->username, esc_user, sizeof(esc_user));
+    xml_escape_string(creds->password, esc_pass, sizeof(esc_pass));
+
     char method[MAX_REQUEST_SIZE];
     snprintf(method, sizeof(method),
              "<getZipcodeInfo>"
+             "<zipcode>%d</zipcode>"
              SOAP_AUTH
-             "<request>%d</request>"
              "</getZipcodeInfo>",
-             creds->username, creds->password, zipcode);
+             zipcode, esc_user, esc_pass);
 
     char *envelope = build_soap(method);
     if (!envelope) return -1;
@@ -460,7 +636,7 @@ int rr_get_zipinfo(const rr_credentials_t *creds, int zipcode,
     resp.capacity = MAX_RESPONSE_SIZE;
     if (!resp.data) { free(envelope); return -1; }
 
-    int rc = soap_request(envelope, &resp);
+    int rc = soap_request(envelope, "getZipcodeInfo", &resp);
     free(envelope);
 
     if (rc != 0) { free(resp.data); return rc; }
@@ -470,13 +646,12 @@ int rr_get_zipinfo(const rr_credentials_t *creds, int zipcode,
         out->county_id = atoi(val);
     if (xml_find_tag(resp.data, "stid", val, sizeof(val)))
         out->state_id = atoi(val);
-    if (xml_find_tag(resp.data, "ctName", val, sizeof(val))) {
+    /* getZipcodeInfo returns <city> (not county/state names).
+     * Store city in county_name as the best available location label. */
+    if (xml_find_tag(resp.data, "city", val, sizeof(val))) {
         strncpy(out->county_name, val, sizeof(out->county_name) - 1);
+        out->county_name[sizeof(out->county_name) - 1] = '\0';
         xml_decode_entities(out->county_name);
-    }
-    if (xml_find_tag(resp.data, "stName", val, sizeof(val))) {
-        strncpy(out->state_name, val, sizeof(out->state_name) - 1);
-        xml_decode_entities(out->state_name);
     }
     if (xml_find_tag(resp.data, "lat", val, sizeof(val)))
         out->lat = (float)atof(val);

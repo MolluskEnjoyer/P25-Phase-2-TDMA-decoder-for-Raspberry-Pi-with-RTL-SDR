@@ -41,10 +41,10 @@ typedef enum {
     TSBK_NET_STATUS             = 0x3B,  /* Network Status Broadcast */
     TSBK_RFSS_STATUS            = 0x3A,  /* RFSS Status Broadcast */
     TSBK_ADJ_STATUS             = 0x3C,  /* Adjacent Status Broadcast */
+    TSBK_IDEN_UP_TDMA           = 0x33,  /* Identifier Update TDMA */
+    TSBK_IDEN_UP_VU             = 0x34,  /* Identifier Update VHF/UHF */
     TSBK_IDEN_UP                = 0x3D,  /* Identifier Update */
-    TSBK_IDEN_UP_VU             = 0x04,  /* Identifier Update VHF/UHF (alt opcode) */
     TSBK_SYS_SVC                = 0x38,  /* System Service Broadcast */
-    TSBK_SNDCP_DATA_CH_GRANT   = 0x34,  /* SNDCP Data Channel Grant */
     TSBK_GRP_AFF_RSP           = 0x28,  /* Group Affiliation Response */
     TSBK_UNIT_REG_RSP          = 0x2C,  /* Unit Registration Response */
     TSBK_ACK_RSP               = 0x20,  /* Acknowledge Response */
@@ -59,6 +59,8 @@ typedef struct {
     double channel_spacing; /* channel spacing in Hz */
     double transmit_offset; /* transmit offset in Hz */
     int bandwidth;          /* bandwidth in Hz */
+    bool phase2_tdma;       /* true if TDMA channel (Phase 2) */
+    int slots_per_carrier;  /* 1 for FDMA, 2 for TDMA */
     bool valid;
 } freq_band_t;
 
@@ -116,6 +118,7 @@ typedef struct {
     /* NID parsing state */
     p25p1_sync_t sync;
     bool synced;
+    bool polarity_inverted;   /* true if FM output is negated (Q,I swap or 180° rotation) */
     int dibit_count;
     uint8_t frame_dibits[1500];   /* max frame size in dibits */
     int frame_dibit_count;

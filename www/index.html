@@ -114,6 +114,25 @@ table.tg-table { width:100%; border-collapse:collapse; }
 .log-line { padding:1px 0; color:var(--text2); white-space:pre-wrap; word-break:break-all; }
 .log-line.err { color:var(--red); }
 .log-line.call { color:var(--green); }
+.log-line.diag { color:#f0a030; font-style:italic; }
+
+/* Activity Strip */
+.activity-strip { position:relative; height:32px; background:var(--bg0); border:1px solid var(--border); border-radius:var(--radius); margin-bottom:6px; overflow:hidden; }
+.activity-strip canvas { width:100%; height:100%; display:block; }
+.activity-strip-label { position:absolute; top:0; left:0; right:0; bottom:0; display:flex; align-items:center; justify-content:center; font-size:10px; color:var(--muted); pointer-events:none; }
+
+/* Bluetooth device list */
+.bt-dev-item { display:flex; align-items:center; justify-content:space-between; padding:6px 8px; border-bottom:1px solid var(--border); font-size:12px; }
+.bt-dev-item:last-child { border-bottom:none; }
+.bt-dev-info { flex:1; min-width:0; }
+.bt-dev-name { font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.bt-dev-mac { font-size:10px; color:var(--text2); font-family:var(--mono); }
+.bt-dev-badges { display:flex; gap:4px; margin-top:2px; }
+.bt-badge { font-size:9px; padding:1px 5px; border-radius:3px; font-weight:600; }
+.bt-badge-paired { background:rgba(88,166,255,.2); color:var(--accent); }
+.bt-badge-connected { background:rgba(63,185,80,.2); color:var(--green); }
+.bt-badge-audio { background:rgba(210,153,34,.2); color:var(--yellow); }
+.bt-dev-actions { display:flex; gap:4px; flex-shrink:0; margin-left:8px; }
 
 /* Status bar */
 .statusbar { display:flex; align-items:center; gap:16px; padding:0 12px; height:26px; background:var(--bg1); border-top:1px solid var(--border); font-size:11px; color:var(--text2); flex-shrink:0; }
@@ -133,6 +152,42 @@ table.tg-table { width:100%; border-collapse:collapse; }
 
 /* Responsive */
 @media(max-width:900px) { .main { grid-template-columns:1fr; } .panel { border-right:none; border-bottom:1px solid var(--border); max-height:40vh; } }
+
+/* SDRTrunk-Style Center Panel */
+.sdr-audio-bar { display:flex; align-items:center; gap:10px; padding:4px 12px; background:linear-gradient(180deg,#1e2430,#161b22); border-top:1px solid #2a3040; border-bottom:1px solid #2a3040; height:28px; flex-shrink:0; }
+.sdr-audio-bar .speaker { font-size:14px; opacity:.7; }
+.sdr-audio-bar .audio-lbl { font-size:10px; font-weight:700; color:#7a8090; text-transform:uppercase; letter-spacing:.5px; }
+.sdr-audio-bar .audio-ch { font-size:11px; color:#4ec9b0; font-weight:600; min-width:80px; }
+.sdr-audio-bar .audio-sep { width:1px; height:16px; background:#333; }
+.sdr-tab-bar { display:flex; background:#12161e; border-bottom:1px solid #2a3040; flex-shrink:0; }
+.sdr-tab-bar button { background:none; border:none; color:#6a7080; font-size:11px; padding:6px 14px; cursor:pointer; border-bottom:2px solid transparent; font-family:inherit; transition:all .15s; }
+.sdr-tab-bar button:hover { color:#b0b8c8; background:rgba(255,255,255,.02); }
+.sdr-tab-bar button.active { color:#e0e8f0; border-bottom-color:#4a9eff; background:rgba(74,158,255,.06); }
+.sdr-tab-panel { flex-direction:column; overflow:hidden; }
+.ch-table-wrap { flex:1; overflow-y:auto; min-height:0; }
+.ch-table { width:100%; border-collapse:collapse; font-size:11px; }
+.ch-table th { background:#12161e; color:#6a7080; font-size:10px; text-transform:uppercase; font-weight:600; padding:4px 8px; text-align:left; position:sticky; top:0; z-index:1; letter-spacing:.4px; border-bottom:1px solid #2a3040; }
+.ch-table td { padding:4px 8px; border-bottom:1px solid #1a1f28; font-size:11px; }
+.ch-table tr:hover { background:rgba(255,255,255,.02); }
+.ch-table tr.ch-selected { background:rgba(74,158,255,.06); }
+.ch-badge { display:inline-block; padding:1px 6px; border-radius:3px; font-size:9px; font-weight:700; text-transform:uppercase; letter-spacing:.3px; }
+.ch-CONTROL { background:#003300; color:#00cc00; }
+.ch-ACTIVE { background:#332800; color:#ffc800; }
+.ch-CALL { background:#331400; color:#ff6400; }
+.ch-IDLE { background:#222; color:#888; }
+.ch-freq { font-family:var(--mono); color:#b0b8c8; }
+.sdr-detail-bar { display:flex; background:#12161e; border-top:1px solid #2a3040; border-bottom:1px solid #2a3040; flex-shrink:0; }
+.sdr-detail-bar button { background:none; border:none; color:#6a7080; font-size:10px; padding:4px 10px; cursor:pointer; border-bottom:2px solid transparent; font-family:inherit; }
+.sdr-detail-bar button:hover { color:#b0b8c8; }
+.sdr-detail-bar button.active { color:#e0e8f0; border-bottom-color:#4a9eff; }
+.sdr-detail-pane { padding:6px 10px; background:#0a0e14; font-size:11px; flex-shrink:0; min-height:60px; max-height:140px; overflow-y:auto; }
+.sdr-detail-pane .dtl-row { display:flex; gap:16px; align-items:center; padding:2px 0; }
+.sdr-detail-pane .dtl-lbl { color:#6a7080; font-weight:600; white-space:nowrap; min-width:80px; }
+.sdr-detail-pane .dtl-val { color:#b0b8c8; }
+.sdr-status-footer { display:flex; align-items:center; gap:16px; padding:3px 10px; background:#12161e; border-top:1px solid #2a3040; font-size:10px; color:#6a7080; flex-shrink:0; }
+.sdr-status-footer strong { color:#b0b8c8; font-weight:500; }
+.playlist-item { display:flex; align-items:center; gap:8px; padding:4px 8px; border-bottom:1px solid #1a1f28; font-size:11px; }
+.playlist-item .tg-id { font-family:var(--mono); color:#4a9eff; font-weight:500; min-width:60px; }
 </style>
 </head>
 <body>
@@ -147,8 +202,12 @@ table.tg-table { width:100%; border-collapse:collapse; }
   <div class="header-right">
     <span class="dot dot-off" id="hdr-rr-dot"></span>
     <span id="hdr-rr-text">RadioReference: Not Connected</span>
+    <span style="margin-left:8px" class="dot dot-off" id="hdr-rtl-dot"></span>
+    <span id="hdr-rtl-text">RTL-SDR: Checking...</span>
     <span style="margin-left:8px" class="dot dot-off" id="hdr-dec-dot"></span>
     <span id="hdr-dec-text">Decoder: Idle</span>
+    <span style="margin-left:8px" class="dot dot-off" id="hdr-bt-dot"></span>
+    <span id="hdr-bt-text">BT: Checking...</span>
   </div>
 </header>
 
@@ -188,13 +247,139 @@ table.tg-table { width:100%; border-collapse:collapse; }
     </div>
   </div>
 
-  <!-- CENTER PANEL -->
-  <div class="panel" style="display:flex;flex-direction:column">
-    <div class="tg-search"><input type="text" id="tg-search" placeholder="&#128269; Search talkgroups..." oninput="App.filterTG()"></div>
-    <div class="tg-container" id="tg-container">
-      <div class="tg-empty">Login to RadioReference and select a system to browse talkgroups.</div>
+  <!-- CENTER PANEL - SDRTrunk Style -->
+  <div class="panel" style="display:flex;flex-direction:column;overflow:hidden;background:#0d1117">
+    <!-- Spectrum Trace + Channel Overlay -->
+    <div style="padding:2px 6px;border-bottom:1px solid #2a3040;background:#0a0e14;flex-shrink:0">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px">
+        <span style="font-size:9px;font-weight:600;color:#555;letter-spacing:.5px">SPECTRUM</span>
+        <span id="spectrum-label" style="font-size:8px;color:#444">Waiting for decoder...</span>
+      </div>
+      <div style="position:relative">
+        <canvas id="spectrum-canvas" style="width:100%;height:90px;display:block;background:#000"></canvas>
+        <canvas id="overlay-canvas" style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none"></canvas>
+      </div>
+      <canvas id="freq-axis-canvas" style="width:100%;height:18px;display:block;background:#0a0e14"></canvas>
     </div>
-    <div class="tg-footer" id="tg-footer" style="display:none"><span id="tg-count"></span></div>
+
+    <!-- Waterfall Display -->
+    <div style="flex:0 0 auto;border-bottom:1px solid #2a3040;background:#0a0e14;flex-shrink:0">
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:2px 6px">
+        <span style="font-size:9px;font-weight:600;color:#555;letter-spacing:.5px">WATERFALL</span>
+        <div style="display:flex;align-items:center;gap:8px">
+          <span id="wf-label" style="font-size:8px;color:#555">Enabled</span>
+          <label style="position:relative;width:28px;height:16px;cursor:pointer">
+            <input type="checkbox" id="wf-toggle" checked onchange="App.wfToggle()" style="display:none">
+            <span id="wf-switch" style="position:absolute;inset:0;background:var(--green);border-radius:8px;transition:background .2s"></span>
+            <span id="wf-knob" style="position:absolute;top:2px;left:14px;width:12px;height:12px;background:#fff;border-radius:50%;transition:left .2s"></span>
+          </label>
+        </div>
+      </div>
+      <div style="position:relative">
+        <canvas id="waterfall-canvas" style="width:100%;height:200px;display:block;background:#000"></canvas>
+        <canvas id="wf-overlay-canvas" style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none"></canvas>
+      </div>
+    </div>
+
+    <!-- Audio Bar -->
+    <div class="sdr-audio-bar">
+      <span class="speaker" title="Audio output">&#x1F50A;</span>
+      <span class="audio-lbl">LEFT</span>
+      <span class="audio-ch" id="audio-left">------</span>
+      <div class="audio-sep"></div>
+      <span class="audio-lbl">RIGHT</span>
+      <span class="audio-ch" id="audio-right">------</span>
+    </div>
+
+    <!-- Main Tab Bar -->
+    <div class="sdr-tab-bar" id="main-tab-bar">
+      <button class="active" onclick="App.switchTab('nowplaying',this)">Now Playing</button>
+      <button onclick="App.switchTab('talkgroups',this)">Talkgroups</button>
+      <button onclick="App.switchTab('tuners',this)">Tuners</button>
+      <button onclick="App.switchTab('playlist',this)">Playlist Editor</button>
+    </div>
+
+    <!-- Tab: Now Playing (Channel Table) -->
+    <div class="sdr-tab-panel ch-table-wrap" id="tab-nowplaying" style="display:flex;flex:1;min-height:0">
+      <table class="ch-table">
+        <thead>
+          <tr>
+            <th>Status</th>
+            <th>Decoder</th>
+            <th>From</th>
+            <th>To</th>
+            <th>Alias</th>
+            <th>Channel</th>
+            <th>Frequency</th>
+            <th>Channel Name</th>
+          </tr>
+        </thead>
+        <tbody id="ch-tbody">
+          <tr><td colspan="8" style="text-align:center;color:#555;padding:20px">Start decoder to see active channels</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Tab: Talkgroups -->
+    <div class="sdr-tab-panel" id="tab-talkgroups" style="display:none;flex:1;min-height:0;flex-direction:column">
+      <div style="padding:8px 12px;border-bottom:1px solid var(--border)"><input type="text" id="tg-search" placeholder="&#128269; Search talkgroups..." oninput="App.filterTG()" style="width:100%"></div>
+      <div class="tg-container" id="tg-container" style="flex:1;overflow-y:auto">
+        <div class="tg-empty">Login to RadioReference and select a system to browse talkgroups.</div>
+      </div>
+      <div class="tg-footer" id="tg-footer" style="display:none;padding:6px 12px;border-top:1px solid var(--border);font-size:11px;color:var(--text2)"><span id="tg-count"></span></div>
+    </div>
+
+    <!-- Tab: Tuners -->
+    <div class="sdr-tab-panel" id="tab-tuners" style="display:none;flex:1;min-height:0;overflow-y:auto">
+      <div style="padding:16px;color:#888;font-size:12px">
+        <div style="margin-bottom:12px;font-weight:600;color:#ccc;font-size:13px">RTL-SDR Tuner Status</div>
+        <div id="tuner-info" style="font-family:var(--mono);font-size:11px;color:#6a7080">
+          No tuner information available. Start the decoder to view tuner status.
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab: Playlist Editor -->
+    <div class="sdr-tab-panel" id="tab-playlist" style="display:none;flex:1;min-height:0;overflow-y:auto">
+      <div style="padding:12px">
+        <div style="margin-bottom:8px;font-weight:600;color:#ccc;font-size:12px">Monitored Talkgroups (<span id="playlist-count">0</span>)</div>
+        <div id="playlist-list" style="font-size:11px;color:#888">No talkgroups selected. Use the Talkgroups tab or the right panel to add monitoring targets.</div>
+      </div>
+    </div>
+
+    <!-- Bottom Detail Tab Bar -->
+    <div class="sdr-detail-bar" id="detail-tab-bar">
+      <button class="active" onclick="App.switchDetailTab('dtab-details',this)">Details</button>
+      <button onclick="App.switchDetailTab('dtab-events',this)">Events</button>
+      <button onclick="App.switchDetailTab('dtab-messages',this)">Messages</button>
+      <button onclick="App.switchDetailTab('dtab-channel',this)">Channel</button>
+    </div>
+
+    <!-- Detail: Details -->
+    <div class="sdr-detail-pane" id="dtab-details">
+      <div style="color:#6a7080">Please select a channel to view details</div>
+    </div>
+    <!-- Detail: Events -->
+    <div class="sdr-detail-pane" id="dtab-events" style="display:none">
+      <div id="event-log" style="font-family:var(--mono);font-size:10px"></div>
+    </div>
+    <!-- Detail: Messages -->
+    <div class="sdr-detail-pane" id="dtab-messages" style="display:none">
+      <div id="msg-log" style="font-family:var(--mono);font-size:10px;color:#6a7080">No decoded messages yet.</div>
+    </div>
+    <!-- Detail: Channel -->
+    <div class="sdr-detail-pane" id="dtab-channel" style="display:none">
+      <div id="channel-detail" style="color:#6a7080">No channel selected</div>
+    </div>
+
+    <!-- SDRTrunk-Style Status Footer -->
+    <div class="sdr-status-footer">
+      <span>System: <strong id="sdr-system">--</strong></span>
+      <span>Site: <strong id="sdr-site">--</strong></span>
+      <span>Channel Name: <strong id="sdr-chan-name">--</strong></span>
+      <span style="flex:1"></span>
+      <button class="btn btn-outline btn-sm" onclick="App.refreshChannels()">Refresh</button>
+    </div>
   </div>
 
   <!-- RIGHT PANEL -->
@@ -210,8 +395,6 @@ table.tg-table { width:100%; border-collapse:collapse; }
     <div class="panel-section">
       <div class="panel-title">Decoder Control</div>
       <div class="ctrl-group"><label>Control Frequency (MHz)</label><input type="text" id="ctrl-freq" placeholder="852.7375"></div>
-      <div class="ctrl-group"><label>RTL-SDR Device</label><input type="number" id="rtl-dev" value="0" min="0" max="9"></div>
-      <div class="ctrl-group"><label>Gain (0 = auto)</label><input type="number" id="rtl-gain" value="0" min="0" max="500"></div>
       <div class="ctrl-group"><label class="check-label"><input type="checkbox" id="follow-all"> Follow All Talkgroups</label></div>
       <div class="ctrl-group"><label>Volume: <span id="vol-val">80</span></label><input type="range" id="volume" min="0" max="100" value="80" oninput="document.getElementById('vol-val').textContent=this.value"></div>
       <div class="ctrl-btns">
@@ -220,11 +403,92 @@ table.tg-table { width:100%; border-collapse:collapse; }
       </div>
     </div>
 
+    <!-- RTL-SDR Device -->
+    <div class="panel-section">
+      <div class="panel-title" style="display:flex;justify-content:space-between;align-items:center">
+        <span>RTL-SDR Device</span>
+        <span id="rtl-header-status" style="font-size:10px;font-weight:400">⏳ detecting...</span>
+      </div>
+      <!-- Status indicator bar -->
+      <div id="rtl-status-bar" style="display:flex;align-items:center;gap:8px;padding:8px;border-radius:var(--radius);margin-bottom:8px;background:var(--bg0);border:1px solid var(--border)">
+        <span class="dot dot-off" id="rtl-dot" style="width:10px;height:10px;flex-shrink:0"></span>
+        <span id="rtl-status-text" style="font-size:12px;flex:1">Detecting devices...</span>
+      </div>
+      <!-- Device selector -->
+      <div class="ctrl-group">
+        <label>Device</label>
+        <div style="display:flex;gap:6px">
+          <select id="rtl-dev" style="flex:1"><option value="0">Detecting...</option></select>
+          <button class="btn btn-outline btn-sm" onclick="App.detectRtlSdr()" title="Refresh device list">&#x21bb;</button>
+        </div>
+      </div>
+      <div class="ctrl-group"><label>Gain (0 = auto)</label><input type="number" id="rtl-gain" value="0" min="0" max="500"></div>
+      <!-- Test & Details -->
+      <div class="ctrl-btns" style="margin-top:4px">
+        <button class="btn btn-primary btn-block btn-sm" id="btn-rtl-test" onclick="App.testRtlSdr()">&#x1F50D; Test Device</button>
+      </div>
+      <div id="rtl-test-results" style="display:none;margin-top:8px"></div>
+    </div>
+
+    <!-- Bluetooth Audio -->
+    <div class="panel-section">
+      <div class="panel-title" style="display:flex;justify-content:space-between;align-items:center">
+        <span>&#x1F50A; Bluetooth Audio</span>
+        <span id="bt-header-status" style="font-size:10px;font-weight:400">⏳ checking...</span>
+      </div>
+      <!-- BT Status bar -->
+      <div id="bt-status-bar" style="display:flex;align-items:center;gap:8px;padding:8px;border-radius:var(--radius);margin-bottom:8px;background:var(--bg0);border:1px solid var(--border)">
+        <span class="dot dot-off" id="bt-dot" style="width:10px;height:10px;flex-shrink:0"></span>
+        <span id="bt-status-text" style="font-size:12px;flex:1">Checking Bluetooth...</span>
+      </div>
+      <!-- Power toggle -->
+      <div class="ctrl-group" id="bt-power-group" style="display:none">
+        <label class="check-label"><input type="checkbox" id="bt-power" onchange="App.btTogglePower()"> Bluetooth Powered On</label>
+      </div>
+      <!-- Connected device -->
+      <div id="bt-connected" style="display:none;margin-bottom:8px">
+        <div style="background:rgba(63,185,80,.1);border:1px solid rgba(63,185,80,.3);border-radius:var(--radius);padding:8px;font-size:12px;display:flex;align-items:center;justify-content:space-between">
+          <div><span style="color:var(--green)">&#x1F50A;</span> <strong id="bt-conn-name"></strong><br><span style="font-size:10px;color:var(--text2)" id="bt-conn-mac"></span></div>
+          <button class="btn btn-red btn-sm" onclick="App.btDisconnectCurrent()">Disconnect</button>
+        </div>
+      </div>
+      <!-- Device list -->
+      <div id="bt-devices" style="max-height:150px;overflow-y:auto;margin-bottom:8px"></div>
+      <!-- Volume control -->
+      <div class="ctrl-group" id="bt-vol-group" style="display:none">
+        <label>Audio Volume: <span id="bt-vol-val">--</span>%</label>
+        <div style="display:flex;align-items:center;gap:6px">
+          <input type="range" id="bt-volume" min="0" max="100" value="50" oninput="document.getElementById('bt-vol-val').textContent=this.value" onchange="App.btSetVolume()">
+          <button class="btn btn-outline btn-sm" onclick="App.btTestAudio()" id="btn-bt-test" title="Play test tone">&#x1F514;</button>
+        </div>
+      </div>
+      <!-- Scan button -->
+      <div class="ctrl-btns">
+        <button class="btn btn-primary btn-block btn-sm" id="btn-bt-scan" onclick="App.btScan()">&#x1F50D; Scan for Devices</button>
+        <button class="btn btn-outline btn-sm" onclick="App.btRefresh()" title="Refresh device list">&#x21bb;</button>
+      </div>
+    </div>
+
     <!-- Command -->
     <div class="panel-section">
       <div class="panel-title">CLI Command</div>
       <div class="cmd-box" id="cmd-box">Configure settings and select talkgroups</div>
       <button class="btn btn-outline btn-sm" onclick="App.copyCmd()">&#128203; Copy</button>
+    </div>
+
+    <!-- Channel Activity -->
+    <div class="panel-section">
+      <div class="panel-title">Channel Activity</div>
+      <div class="activity-strip" id="activity-strip">
+        <canvas id="activity-canvas"></canvas>
+        <div class="activity-strip-label" id="activity-label">Waiting for decoder...</div>
+      </div>
+      <div style="display:flex;gap:10px;font-size:9px;color:var(--muted);margin-bottom:6px">
+        <span>&#9632; <span style="color:#3fb950">Sync</span></span>
+        <span>&#9632; <span style="color:#58d68d">Voice</span></span>
+        <span>&#9632; <span style="color:#d29922">Retune</span></span>
+        <span>&#9632; <span style="color:#f85149">Error</span></span>
+      </div>
     </div>
 
     <!-- Activity Log -->
@@ -257,6 +521,7 @@ const App = {
   selectedSysId: null,
   decoderRunning: false,
   pollTimer: null,
+  _lastChannels: [],
 
   init() {
     const saved = localStorage.getItem('rr_creds');
@@ -271,8 +536,151 @@ const App = {
     const zip = localStorage.getItem('rr_zip');
     if (zip) $('zip-input').value = zip;
     this.updateCmd();
+    this.detectRtlSdr();
+    this.btCheckStatus();
+    this.activityInit();
+    this.spectrumInit();
+    this.wfInit();
     // Start polling decoder status
     this.pollTimer = setInterval(() => this.pollStatus(), 3000);
+    // Poll BT status every 10 seconds
+    this.btPollTimer = setInterval(() => this.btRefresh(), 10000);
+  },
+
+  async detectRtlSdr() {
+    const sel = $('rtl-dev');
+    const dot = $('rtl-dot');
+    const statusText = $('rtl-status-text');
+    const statusBar = $('rtl-status-bar');
+    const hdrDot = $('hdr-rtl-dot');
+    const hdrText = $('hdr-rtl-text');
+    const headerStatus = $('rtl-header-status');
+    try {
+      sel.innerHTML = '<option value="0">Detecting...</option>';
+      statusText.textContent = 'Detecting devices...';
+      dot.className = 'dot dot-off';
+      headerStatus.innerHTML = '⏳ detecting...';
+
+      const r = await this.api('rtlsdr/devices');
+
+      sel.innerHTML = '';
+      if (!r.available) {
+        sel.innerHTML = '<option value="0">RTL-SDR not compiled in</option>';
+        dot.className = 'dot dot-off';
+        dot.style.background = 'var(--yellow)';
+        statusText.innerHTML = '⚠️ RTL-SDR support not compiled into this build';
+        statusBar.style.borderColor = 'var(--yellow)';
+        statusBar.style.background = 'rgba(210,153,34,.08)';
+        hdrDot.className = 'dot'; hdrDot.style.background = 'var(--yellow)';
+        hdrText.textContent = 'RTL-SDR: Not Available';
+        headerStatus.innerHTML = '<span style="color:var(--yellow)">⚠️ unavailable</span>';
+      } else if (r.count === 0) {
+        sel.innerHTML = '<option value="0">No devices found</option>';
+        dot.className = 'dot dot-err';
+        dot.style.background = '';
+        statusText.innerHTML = '❌ No RTL-SDR devices detected — check USB connection';
+        statusBar.style.borderColor = 'var(--red)';
+        statusBar.style.background = 'rgba(248,81,73,.06)';
+        hdrDot.className = 'dot dot-err'; hdrDot.style.background = '';
+        hdrText.textContent = 'RTL-SDR: Not Found';
+        headerStatus.innerHTML = '<span style="color:var(--red)">❌ none</span>';
+      } else {
+        r.devices.forEach(d => {
+          const opt = document.createElement('option');
+          opt.value = d.index;
+          opt.textContent = '#' + d.index + ': ' + d.name;
+          if (d.serial) opt.textContent += ' [' + d.serial + ']';
+          sel.appendChild(opt);
+        });
+        dot.className = 'dot dot-on';
+        dot.style.background = '';
+        const devInfo = r.devices[0];
+        statusText.innerHTML = '✅ <strong>' + r.count + '</strong> device' + (r.count > 1 ? 's' : '') + ' found — ' +
+          this.esc(devInfo.manufacturer || '') + ' ' + this.esc(devInfo.product || '');
+        statusBar.style.borderColor = 'var(--green)';
+        statusBar.style.background = 'rgba(63,185,80,.06)';
+        hdrDot.className = 'dot dot-on'; hdrDot.style.background = '';
+        hdrText.textContent = 'RTL-SDR: ' + r.count + ' device' + (r.count > 1 ? 's' : '');
+        headerStatus.innerHTML = '<span style="color:var(--green)">✅ ' + r.count + ' found</span>';
+      }
+      this.updateCmd();
+    } catch(e) {
+      sel.innerHTML = '<option value="0">Detection failed</option>';
+      dot.className = 'dot dot-err';
+      dot.style.background = '';
+      statusText.innerHTML = '❌ Could not reach device API — is the server running with RTLSDR=1?';
+      statusBar.style.borderColor = 'var(--red)';
+      statusBar.style.background = 'rgba(248,81,73,.06)';
+      hdrDot.className = 'dot dot-err'; hdrDot.style.background = '';
+      hdrText.textContent = 'RTL-SDR: Error';
+      headerStatus.innerHTML = '<span style="color:var(--red)">❌ error</span>';
+    }
+  },
+
+  async testRtlSdr() {
+    const devIdx = parseInt($('rtl-dev').value) || 0;
+    const btn = $('btn-rtl-test');
+    const results = $('rtl-test-results');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> Testing...';
+    results.style.display = 'block';
+    results.innerHTML = '<div style="text-align:center;padding:8px"><span class="spinner"></span> Running diagnostics on device #' + devIdx + '...</div>';
+
+    try {
+      const r = await this.api('rtlsdr/test', 'POST', { device: devIdx });
+
+      if (!r.ok) {
+        results.innerHTML =
+          '<div style="background:rgba(248,81,73,.1);border:1px solid var(--red);border-radius:var(--radius);padding:8px;font-size:11px">' +
+          '<div style="color:var(--red);font-weight:600;margin-bottom:4px">❌ Test Failed</div>' +
+          '<div>' + this.esc(r.error) + '</div>' +
+          (r.step ? '<div style="color:var(--text2);margin-top:4px">Failed at step: <strong>' + this.esc(r.step) + '</strong></div>' : '') +
+          '</div>';
+        this.toast('RTL-SDR test failed: ' + r.error, 'error');
+      } else {
+        const checks = [
+          ['Device Opened', true, r.device_name],
+          ['Tuner Detected', !!r.tuner && r.tuner !== 'Unknown', r.tuner || 'Unknown'],
+          ['Sample Rate Set', r.sample_rate_set, r.sample_rate_set ? '2.048 MSPS' : 'Failed'],
+          ['Frequency Set', r.center_freq_set, r.center_freq_set ? '100 MHz (test)' : 'Failed'],
+          ['Sample Read', r.samples_ok, r.samples_ok ? r.samples_read + ' bytes read' : 'Failed'],
+        ];
+
+        let html = '<div style="background:rgba(63,185,80,.08);border:1px solid var(--green);border-radius:var(--radius);padding:8px;font-size:11px">';
+        html += '<div style="color:var(--green);font-weight:600;margin-bottom:6px">✅ Device Test Passed</div>';
+
+        // Device info table
+        html += '<table style="width:100%;font-size:11px;margin-bottom:6px">';
+        html += '<tr><td style="color:var(--text2);width:90px">Device</td><td>' + this.esc(r.device_name) + '</td></tr>';
+        html += '<tr><td style="color:var(--text2)">Manufacturer</td><td>' + this.esc(r.manufacturer) + '</td></tr>';
+        html += '<tr><td style="color:var(--text2)">Product</td><td>' + this.esc(r.product) + '</td></tr>';
+        if (r.serial) html += '<tr><td style="color:var(--text2)">Serial</td><td style="font-family:var(--mono)">' + this.esc(r.serial) + '</td></tr>';
+        html += '<tr><td style="color:var(--text2)">Tuner</td><td><strong>' + this.esc(r.tuner) + '</strong></td></tr>';
+        if (r.num_gains > 0) html += '<tr><td style="color:var(--text2)">Gain Steps</td><td>' + r.num_gains + ' (' + r.gains.join(', ') + ' dB)</td></tr>';
+        html += '</table>';
+
+        // Check results
+        html += '<div style="border-top:1px solid var(--border);padding-top:4px">';
+        checks.forEach(([label, pass, detail]) => {
+          const icon = pass ? '<span style="color:var(--green)">✓</span>' : '<span style="color:var(--red)">✗</span>';
+          html += '<div style="display:flex;align-items:center;gap:6px;padding:1px 0">' + icon + ' <span>' + label + '</span><span style="color:var(--text2);font-size:10px;margin-left:auto">' + this.esc(detail) + '</span></div>';
+        });
+        html += '</div></div>';
+
+        results.innerHTML = html;
+        this.toast('RTL-SDR device #' + devIdx + ' test passed!', 'success');
+      }
+    } catch(e) {
+      results.innerHTML =
+        '<div style="background:rgba(248,81,73,.1);border:1px solid var(--red);border-radius:var(--radius);padding:8px;font-size:11px">' +
+        '<div style="color:var(--red);font-weight:600;margin-bottom:4px">❌ Test Error</div>' +
+        '<div>Could not reach test API: ' + this.esc(e.message || 'Network error') + '</div>' +
+        '<div style="color:var(--text2);margin-top:4px">Make sure the server was built with <code>RTLSDR=1</code></div>' +
+        '</div>';
+      this.toast('RTL-SDR test error: ' + (e.message || 'Network error'), 'error');
+    }
+    btn.disabled = false;
+    btn.innerHTML = '&#x1F50D; Test Device';
   },
 
   async api(path, method, body) {
@@ -397,7 +805,6 @@ const App = {
   },
 
   autoFillFreq() {
-    if ($('ctrl-freq').value) return;
     for (const site of this.sites) {
       for (const f of (site.freqs||[])) {
         if (f.is_control && f.frequency > 0) {
@@ -526,7 +933,7 @@ const App = {
     const all = $('follow-all').checked;
     if (!freq) { $('cmd-box').textContent = 'Set a control frequency to generate command'; return; }
     const freqHz = Math.round(parseFloat(freq) * 1e6);
-    let cmd = `./p25p2_decoder --trunk --control-freq ${freqHz}`;
+    let cmd = `./p25p2_decoder --rtlsdr --trunk --control-freq ${freqHz}`;
     if (dev !== '0') cmd += ` --rtl-device ${dev}`;
     if (gain !== '0') cmd += ` --rtl-gain ${gain}`;
     if (all) { cmd += ' --follow-all'; }
@@ -565,6 +972,8 @@ const App = {
       $('hdr-dec-text').textContent = 'Decoder: Running';
       $('sb-dot').className = 'dot dot-on';
       $('sb-state').textContent = 'Running';
+      this.spectrumStartPoll();
+      this.wfStartPoll();
       this.toast('Decoder started', 'success');
     } catch(e) {
       this.toast(e.message || 'Failed to start decoder', 'error');
@@ -584,6 +993,8 @@ const App = {
       $('sb-state').textContent = 'Idle';
       $('sb-tg').textContent = '--';
       $('sb-freq').textContent = '--';
+      this.spectrumStopPoll();
+      this.wfStopPoll();
       this.toast('Decoder stopped', 'success');
     } catch(e) {
       this.toast(e.message || 'Failed to stop decoder', 'error');
@@ -601,6 +1012,8 @@ const App = {
         $('hdr-dec-text').textContent = 'Decoder: Running';
         $('sb-dot').className = 'dot dot-on';
         $('sb-state').textContent = 'Running';
+        this.spectrumStartPoll();
+        this.wfStartPoll();
       } else if (!s.running && this.decoderRunning) {
         this.decoderRunning = false;
         $('btn-stop').style.display = 'none';
@@ -609,20 +1022,1112 @@ const App = {
         $('hdr-dec-text').textContent = 'Decoder: Idle';
         $('sb-dot').className = 'dot dot-off';
         $('sb-state').textContent = 'Idle';
+        this.spectrumStopPoll();
+        this.wfStopPoll();
       }
       if (s.active_tg) $('sb-tg').textContent = s.active_tg;
       if (s.active_freq) $('sb-freq').textContent = (s.active_freq / 1e6).toFixed(4) + ' MHz';
       if (s.log && s.log.length) {
         const box = $('log-box');
+        const evLog = $('event-log');
+        const msgLog = $('msg-log');
         s.log.forEach(line => {
           const d = document.createElement('div');
-          d.className = 'log-line' + (line.includes('CALL START') ? ' call' : line.includes('Error') ? ' err' : '');
+          d.className = 'log-line' + (line.includes('DIAG:') ? ' diag' : line.includes('CALL START') ? ' call' : line.includes('Error') ? ' err' : '');
           d.textContent = line;
           box.appendChild(d);
+          // Route to Events detail tab
+          if (evLog) {
+            const d2 = d.cloneNode(true);
+            evLog.appendChild(d2);
+          }
+          // Route decoded messages to Messages tab
+          if (msgLog && (line.includes('DUID') || line.includes('TSBK') || line.includes('MAC'))) {
+            const d3 = document.createElement('div');
+            d3.className = 'log-line';
+            d3.textContent = line;
+            msgLog.appendChild(d3);
+          }
+          // Feed activity strip
+          this.activityPush(line);
         });
         box.scrollTop = box.scrollHeight;
+        if (evLog) evLog.scrollTop = evLog.scrollHeight;
+        if (msgLog) msgLog.scrollTop = msgLog.scrollHeight;
+      }
+      // Update channel table from status data
+      if (s.channels) {
+        this._lastChannels = s.channels;
+        this.renderChannels(s.channels);
+        this._calcDisplayRange();
+        this.spectrumRender();
+        this.drawOverlay();
+        this.drawFreqAxis();
+        this.drawWfOverlay();
       }
     } catch(e) { /* silent */ }
+  },
+
+  // --- Bluetooth Audio ---
+  btState: { available:false, powered:false, devices:[], connectedMac:null },
+
+  async btCheckStatus() {
+    const dot = $('bt-dot');
+    const statusText = $('bt-status-text');
+    const statusBar = $('bt-status-bar');
+    const hdrDot = $('hdr-bt-dot');
+    const hdrText = $('hdr-bt-text');
+    const headerStatus = $('bt-header-status');
+    const powerGroup = $('bt-power-group');
+    try {
+      const r = await this.api('bt/status');
+      if (!r.available) {
+        dot.className = 'dot dot-off';
+        if (r.compiled === false) {
+          statusText.innerHTML = '⚠️ Bluetooth not compiled in (rebuild with BT=1)';
+          headerStatus.innerHTML = '<span style="color:var(--yellow)">⚠️ unavailable</span>';
+          hdrDot.style.background = 'var(--yellow)';
+          hdrText.textContent = 'BT: Not Available';
+        } else {
+          statusText.innerHTML = '❌ No Bluetooth adapter found';
+          headerStatus.innerHTML = '<span style="color:var(--red)">❌ none</span>';
+          hdrDot.className = 'dot dot-err';
+          hdrText.textContent = 'BT: No Adapter';
+        }
+        statusBar.style.borderColor = 'var(--red)';
+        statusBar.style.background = 'rgba(248,81,73,.06)';
+        powerGroup.style.display = 'none';
+        return;
+      }
+      this.btState.available = true;
+      this.btState.powered = r.powered;
+      powerGroup.style.display = '';
+      $('bt-power').checked = r.powered;
+
+      if (r.powered) {
+        dot.className = 'dot dot-on';
+        statusText.innerHTML = '✅ Bluetooth <strong>ON</strong> — ' + this.esc(r.name || 'Adapter');
+        statusBar.style.borderColor = 'var(--green)';
+        statusBar.style.background = 'rgba(63,185,80,.06)';
+        hdrDot.className = 'dot dot-on';
+        headerStatus.innerHTML = '<span style="color:var(--green)">✅ on</span>';
+        // Also fetch device list and volume
+        await this.btFetchDevices();
+        await this.btFetchVolume();
+      } else {
+        dot.className = 'dot';
+        dot.style.background = 'var(--yellow)';
+        statusText.innerHTML = '⏸ Bluetooth <strong>OFF</strong> — turn on to use audio devices';
+        statusBar.style.borderColor = 'var(--yellow)';
+        statusBar.style.background = 'rgba(210,153,34,.08)';
+        hdrDot.className = 'dot'; hdrDot.style.background = 'var(--yellow)';
+        hdrText.textContent = 'BT: Off';
+        headerStatus.innerHTML = '<span style="color:var(--yellow)">⏸ off</span>';
+        $('bt-devices').innerHTML = '';
+        $('bt-connected').style.display = 'none';
+      }
+    } catch(e) {
+      dot.className = 'dot dot-err';
+      statusText.innerHTML = '❌ Cannot reach Bluetooth API';
+      statusBar.style.borderColor = 'var(--red)';
+      statusBar.style.background = 'rgba(248,81,73,.06)';
+      hdrDot.className = 'dot dot-err';
+      hdrText.textContent = 'BT: Error';
+      headerStatus.innerHTML = '<span style="color:var(--red)">❌ error</span>';
+    }
+  },
+
+  async btTogglePower() {
+    const on = $('bt-power').checked;
+    try {
+      await this.api('bt/power', 'POST', { on });
+      this.toast('Bluetooth ' + (on ? 'enabled' : 'disabled'), 'success');
+      // Re-check status after a moment
+      setTimeout(() => this.btCheckStatus(), 1000);
+    } catch(e) {
+      this.toast('Failed to toggle Bluetooth: ' + (e.message || 'Error'), 'error');
+      $('bt-power').checked = !on;
+    }
+  },
+
+  async btScan() {
+    const btn = $('btn-bt-scan');
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> Scanning...';
+    try {
+      const r = await this.api('bt/scan', 'POST', { duration: 8 });
+      if (r.devices) {
+        this.btState.devices = r.devices;
+        this.btRenderDevices();
+      }
+      this.toast('Scan complete — found ' + (r.devices ? r.devices.length : 0) + ' device(s)', 'success');
+    } catch(e) {
+      this.toast('Scan failed: ' + (e.message || 'Error'), 'error');
+    }
+    btn.disabled = false;
+    btn.innerHTML = '&#x1F50D; Scan for Devices';
+  },
+
+  async btRefresh() {
+    if (!this.btState.available || !this.btState.powered) return;
+    await this.btFetchDevices();
+  },
+
+  async btFetchDevices() {
+    try {
+      const r = await this.api('bt/devices');
+      if (r.devices) {
+        this.btState.devices = r.devices;
+        this.btRenderDevices();
+      }
+    } catch(e) { /* silent */ }
+  },
+
+  btRenderDevices() {
+    const el = $('bt-devices');
+    const devs = this.btState.devices;
+    const hdrDot = $('hdr-bt-dot');
+    const hdrText = $('hdr-bt-text');
+
+    // Find connected device
+    const connected = devs.find(d => d.connected);
+    const connEl = $('bt-connected');
+    if (connected) {
+      connEl.style.display = '';
+      $('bt-conn-name').textContent = connected.name;
+      $('bt-conn-mac').textContent = connected.mac;
+      this.btState.connectedMac = connected.mac;
+      hdrDot.className = 'dot dot-on'; hdrDot.style.background = '';
+      hdrText.textContent = 'BT: ' + connected.name;
+    } else {
+      connEl.style.display = 'none';
+      this.btState.connectedMac = null;
+      if (this.btState.powered) {
+        hdrText.textContent = 'BT: On (no audio)';
+      }
+    }
+
+    // Render discoverable/paired devices (not the connected one)
+    const others = devs.filter(d => !d.connected);
+    if (!others.length && !connected) {
+      el.innerHTML = '<div style="color:var(--text2);font-size:11px;padding:6px">No devices found. Click Scan to discover nearby Bluetooth audio devices.</div>';
+      return;
+    }
+    if (!others.length) {
+      el.innerHTML = '';
+      return;
+    }
+
+    el.innerHTML = others.map(d => {
+      const isAudio = d.icon && (d.icon.includes('audio') || d.icon.includes('headset') || d.icon.includes('headphone') || d.icon.includes('speaker'));
+      let badges = '';
+      if (d.paired) badges += '<span class="bt-badge bt-badge-paired">Paired</span>';
+      if (d.trusted) badges += '<span class="bt-badge bt-badge-paired">Trusted</span>';
+      if (isAudio) badges += '<span class="bt-badge bt-badge-audio">Audio</span>';
+
+      let actions = '';
+      if (d.paired) {
+        actions += `<button class="btn btn-green btn-sm" onclick="event.stopPropagation();App.btConnectDevice('${d.mac}')">Connect</button>`;
+        actions += `<button class="btn btn-outline btn-sm" onclick="event.stopPropagation();App.btRemoveDevice('${d.mac}')" title="Remove pairing">&times;</button>`;
+      } else {
+        actions += `<button class="btn btn-primary btn-sm" onclick="event.stopPropagation();App.btPairDevice('${d.mac}')">Pair</button>`;
+      }
+
+      return `<div class="bt-dev-item">
+        <div class="bt-dev-info">
+          <div class="bt-dev-name">${this.esc(d.name)}</div>
+          <div class="bt-dev-mac">${d.mac}</div>
+          <div class="bt-dev-badges">${badges}</div>
+        </div>
+        <div class="bt-dev-actions">${actions}</div>
+      </div>`;
+    }).join('');
+  },
+
+  async btPairDevice(mac) {
+    this.toast('Pairing with ' + mac + '...', 'info');
+    try {
+      await this.api('bt/pair', 'POST', { mac });
+      this.toast('Paired successfully', 'success');
+      await this.btFetchDevices();
+    } catch(e) {
+      this.toast('Pairing failed: ' + (e.message || 'Error'), 'error');
+    }
+  },
+
+  async btConnectDevice(mac) {
+    this.toast('Connecting to ' + mac + '...', 'info');
+    try {
+      await this.api('bt/connect', 'POST', { mac });
+      this.toast('Connected!', 'success');
+      await this.btFetchDevices();
+      // Update header
+      setTimeout(() => this.btCheckStatus(), 500);
+    } catch(e) {
+      this.toast('Connection failed: ' + (e.message || 'Error'), 'error');
+    }
+  },
+
+  async btDisconnectCurrent() {
+    const mac = this.btState.connectedMac;
+    if (!mac) return;
+    try {
+      await this.api('bt/disconnect', 'POST', { mac });
+      this.toast('Disconnected', 'success');
+      await this.btFetchDevices();
+      setTimeout(() => this.btCheckStatus(), 500);
+    } catch(e) {
+      this.toast('Disconnect failed: ' + (e.message || 'Error'), 'error');
+    }
+  },
+
+  async btRemoveDevice(mac) {
+    try {
+      await this.api('bt/remove', 'POST', { mac });
+      this.toast('Device removed', 'success');
+      await this.btFetchDevices();
+    } catch(e) {
+      this.toast('Remove failed: ' + (e.message || 'Error'), 'error');
+    }
+  },
+
+  async btFetchVolume() {
+    try {
+      const r = await this.api('bt/volume');
+      if (r.volume >= 0) {
+        $('bt-volume').value = r.volume;
+        $('bt-vol-val').textContent = r.volume;
+        $('bt-vol-group').style.display = '';
+      }
+    } catch(e) { /* silent */ }
+  },
+
+  async btSetVolume() {
+    const vol = parseInt($('bt-volume').value);
+    try {
+      await this.api('bt/volume', 'POST', { volume: vol });
+    } catch(e) {
+      this.toast('Volume change failed: ' + (e.message || 'Error'), 'error');
+    }
+  },
+
+  async btTestAudio() {
+    const btn = $('btn-bt-test');
+    btn.disabled = true;
+    try {
+      await this.api('bt/test', 'POST');
+      this.toast('Test tone playing...', 'info');
+    } catch(e) {
+      this.toast('Test failed: ' + (e.message || 'Error'), 'error');
+    }
+    setTimeout(() => { btn.disabled = false; }, 2000);
+  },
+
+  // --- Spectrum Trace ---
+  _specCtx: null,
+  _specTimer: null,
+  _specBins: [],
+  _specPeak: [],   // peak-hold bins for visual effect
+  _specAvg: [],    // exponential moving average for smooth display
+  _overlayCtx: null,
+  _freqAxisCtx: null,
+  _wfOverlayCtx: null,
+  _tunerCenterFreq: 0,   // Hz
+  _tunerSampleRate: 0,   // Hz
+  _isWideband: false,
+  _displayMinFreq: 0,
+  _displayMaxFreq: 0,
+
+  /* Calculate the display frequency range.
+   * SDRTrunk approach: show full capture bandwidth by default.
+   * When channels are known, zoom to show the system's frequency range
+   * with generous padding (minimum 500 kHz display width). */
+  _calcDisplayRange() {
+    if (!this._tunerCenterFreq || !this._tunerSampleRate) return;
+    const centerHz = this._tunerCenterFreq;
+    const bwHz = this._tunerSampleRate;
+    const captureMin = centerHz - bwHz / 2;
+    const captureMax = centerHz + bwHz / 2;
+
+    // Default: show full capture bandwidth (like SDRTrunk at zoom=0)
+    this._displayMinFreq = captureMin;
+    this._displayMaxFreq = captureMax;
+
+    // If channels known, zoom to show system range with padding
+    const channels = this._lastChannels || [];
+    const freqs = [];
+    for (const ch of channels) {
+      if (ch.frequency && ch.frequency > 0) freqs.push(ch.frequency * 1e6);
+    }
+    if (freqs.length > 0) {
+      const minCh = Math.min(...freqs);
+      const maxCh = Math.max(...freqs);
+      const spread = maxCh - minCh;
+      const padding = Math.max(100000, spread * 0.25);
+      const zoomMin = minCh - padding;
+      const zoomMax = maxCh + padding;
+      // Enforce minimum 500 kHz display width
+      const minWidth = 500000;
+      const mid = (zoomMin + zoomMax) / 2;
+      const width = Math.max(zoomMax - zoomMin, minWidth);
+      this._displayMinFreq = Math.max(captureMin, mid - width / 2);
+      this._displayMaxFreq = Math.min(captureMax, mid + width / 2);
+    }
+  },
+
+  /* Map display frequency range to FFT bin indices */
+  _getZoomBinRange(numBins) {
+    if (!this._tunerCenterFreq || !this._tunerSampleRate) return null;
+    if (!this._displayMinFreq || !this._displayMaxFreq) return null;
+    const bwHz = this._tunerSampleRate;
+    const captureMin = this._tunerCenterFreq - bwHz / 2;
+    const n = numBins || this._specBins.length;
+    if (!n) return null;
+    const first = Math.max(0, Math.floor((this._displayMinFreq - captureMin) / bwHz * n));
+    const last = Math.min(n - 1, Math.ceil((this._displayMaxFreq - captureMin) / bwHz * n));
+    return { first, last, count: last - first + 1 };
+  },
+
+  spectrumInit() {
+    const c = $('spectrum-canvas');
+    const oc = $('overlay-canvas');
+    const fc = $('freq-axis-canvas');
+    const woc = $('wf-overlay-canvas');
+    const dpr = window.devicePixelRatio || 1;
+    const rect = c.getBoundingClientRect();
+    // Spectrum canvas
+    c.width = rect.width * dpr;
+    c.height = rect.height * dpr;
+    const ctx = c.getContext('2d');
+    ctx.scale(dpr, dpr);
+    this._specCtx = ctx;
+    this._specW = rect.width;
+    this._specH = rect.height;
+    // Overlay canvas (same size as spectrum)
+    oc.width = rect.width * dpr;
+    oc.height = rect.height * dpr;
+    const octx = oc.getContext('2d');
+    octx.scale(dpr, dpr);
+    this._overlayCtx = octx;
+    // Frequency axis canvas
+    const fRect = fc.getBoundingClientRect();
+    fc.width = fRect.width * dpr;
+    fc.height = fRect.height * dpr;
+    const fctx = fc.getContext('2d');
+    fctx.scale(dpr, dpr);
+    this._freqAxisCtx = fctx;
+    this._freqAxisW = fRect.width;
+    this._freqAxisH = fRect.height;
+    // Waterfall overlay canvas
+    const wfCanvas = $('waterfall-canvas');
+    const wfRect = wfCanvas.getBoundingClientRect();
+    woc.width = wfRect.width * dpr;
+    woc.height = wfRect.height * dpr;
+    const woctx = woc.getContext('2d');
+    woctx.scale(dpr, dpr);
+    this._wfOverlayCtx = woctx;
+    this._wfOverlayW = wfRect.width;
+    this._wfOverlayH = wfRect.height;
+    // Resize handler
+    window.addEventListener('resize', () => {
+      const r2 = c.getBoundingClientRect();
+      c.width = r2.width * dpr;
+      c.height = r2.height * dpr;
+      const ctx2 = c.getContext('2d');
+      ctx2.scale(dpr, dpr);
+      this._specCtx = ctx2;
+      this._specW = r2.width;
+      this._specH = r2.height;
+      oc.width = r2.width * dpr;
+      oc.height = r2.height * dpr;
+      const octx2 = oc.getContext('2d');
+      octx2.scale(dpr, dpr);
+      this._overlayCtx = octx2;
+      const fR2 = fc.getBoundingClientRect();
+      fc.width = fR2.width * dpr;
+      fc.height = fR2.height * dpr;
+      const fctx2 = fc.getContext('2d');
+      fctx2.scale(dpr, dpr);
+      this._freqAxisCtx = fctx2;
+      this._freqAxisW = fR2.width;
+      this._freqAxisH = fR2.height;
+      const wfR2 = wfCanvas.getBoundingClientRect();
+      woc.width = wfR2.width * dpr;
+      woc.height = wfR2.height * dpr;
+      const woctx2 = woc.getContext('2d');
+      woctx2.scale(dpr, dpr);
+      this._wfOverlayCtx = woctx2;
+      this._wfOverlayW = wfR2.width;
+      this._wfOverlayH = wfR2.height;
+      this.spectrumRender();
+      this.drawOverlay();
+      this.drawFreqAxis();
+      this.drawWfOverlay();
+    });
+  },
+
+  spectrumStartPoll() {
+    if (this._specTimer) return;
+    this._specTimer = setInterval(() => this.spectrumFetch(), 500);
+  },
+
+  spectrumStopPoll() {
+    if (this._specTimer) { clearInterval(this._specTimer); this._specTimer = null; }
+    $('spectrum-label').textContent = 'Decoder stopped';
+  },
+
+  async spectrumFetch() {
+    try {
+      const r = await this.api('decoder/spectrum');
+      if (r.bins && r.bins.length) {
+        this._specBins = r.bins;
+        this._isWideband = !!r.wideband;
+
+        // Update tuner metadata
+        if (r.center_freq) this._tunerCenterFreq = r.center_freq;
+        if (r.sample_rate) this._tunerSampleRate = r.sample_rate;
+        this._calcDisplayRange();
+
+        // Exponential moving average (smoothing factor ~0.3)
+        const alpha = 0.3;
+        if (!this._specAvg.length || this._specAvg.length !== r.bins.length) {
+          this._specAvg = r.bins.slice();
+        } else {
+          for (let i = 0; i < r.bins.length; i++) {
+            this._specAvg[i] += (r.bins[i] - this._specAvg[i]) * alpha;
+          }
+        }
+
+        // Peak hold: decay slowly
+        if (!this._specPeak.length || this._specPeak.length !== r.bins.length) {
+          this._specPeak = r.bins.slice();
+        }
+        for (let i = 0; i < r.bins.length; i++) {
+          if (r.bins[i] >= this._specPeak[i]) this._specPeak[i] = r.bins[i];
+          else this._specPeak[i] = Math.max(r.bins[i], this._specPeak[i] - 1.5);
+        }
+
+        const binCount = r.bins.length;
+        const displayBw = this._displayMaxFreq && this._displayMinFreq
+          ? ((this._displayMaxFreq - this._displayMinFreq) / 1000).toFixed(0) + ' kHz'
+          : (this._tunerSampleRate ? (this._tunerSampleRate / 1000).toFixed(0) + ' kHz' : '');
+        $('spectrum-label').textContent = binCount + ' bins \u00b7 ' + displayBw + ' \u00b7 ~500ms update';
+        this.spectrumRender();
+        this.drawOverlay();
+        this.drawFreqAxis();
+        this.drawWfOverlay();
+      }
+    } catch(e) { /* silent */ }
+  },
+
+  spectrumRender() {
+    const ctx = this._specCtx;
+    if (!ctx) return;
+    const w = this._specW, h = this._specH;
+    const fullBins = this._specAvg;
+    const fullPeak = this._specPeak;
+    if (!fullBins.length) return;
+
+    // Extract only the zoomed-in bins (display range), stretch to fill canvas
+    const zoom = this._getZoomBinRange(fullBins.length);
+    const bins = zoom ? fullBins.slice(zoom.first, zoom.last + 1) : fullBins;
+    const peak = zoom && fullPeak.length ? fullPeak.slice(zoom.first, zoom.last + 1) : fullPeak;
+
+    const n = bins.length;
+    const bw = w / n;
+    const margin = 4;
+
+    // Background
+    ctx.fillStyle = '#0a0e14';
+    ctx.fillRect(0, 0, w, h);
+
+    // Gradient fill under the spectrum trace
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, 'rgba(34,139,34,0.9)');
+    grad.addColorStop(0.5, 'rgba(20,100,20,0.6)');
+    grad.addColorStop(1, 'rgba(10,60,10,0.2)');
+
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    for (let i = 0; i < n; i++) {
+      const v = bins[i] / 99;
+      const y = h - v * (h - margin);
+      const x = i * bw + bw / 2;
+      if (i === 0) ctx.lineTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Spectrum trace line
+    ctx.strokeStyle = 'rgba(100,200,100,0.9)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const v = bins[i] / 99;
+      const y = h - v * (h - margin);
+      const x = i * bw + bw / 2;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+
+    // Peak-hold trace
+    if (peak.length) {
+      ctx.strokeStyle = 'rgba(200,220,200,0.4)';
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      for (let i = 0; i < n; i++) {
+        const v = peak[i] / 99;
+        const y = h - v * (h - margin);
+        const x = i * bw + bw / 2;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+  },
+
+  /* Draw channel overlay on spectrum (colored vertical bands for active channels) */
+  drawOverlay() {
+    const ctx = this._overlayCtx;
+    if (!ctx) return;
+    const w = this._specW, h = this._specH;
+    ctx.clearRect(0, 0, w, h);
+
+    if (!this._displayMinFreq || !this._displayMaxFreq || !this._specBins.length) return;
+
+    const minFreq = this._displayMinFreq;
+    const maxFreq = this._displayMaxFreq;
+    const channelBw = 12500; // P25 channel bandwidth in Hz
+
+    const channels = this._lastChannels || [];
+    for (const ch of channels) {
+      if (!ch.frequency || ch.frequency <= 0) continue;
+      const freqHz = ch.frequency * 1e6; // channel table freq is in MHz
+      if (freqHz < minFreq || freqHz > maxFreq) continue;
+
+      // Map channel center to x pixel
+      const displayBw = maxFreq - minFreq;
+      const xCenter = ((freqHz - minFreq) / displayBw) * w;
+      const xWidth = (channelBw / displayBw) * w;
+      const xLeft = xCenter - xWidth / 2;
+
+      // Pick color by status
+      let color;
+      if (ch.status === 'CONTROL') {
+        color = 'rgba(80,80,220,0.25)';
+      } else if (ch.status === 'ACTIVE') {
+        color = 'rgba(220,180,30,0.30)';
+      } else if (ch.status === 'CALL') {
+        color = 'rgba(220,120,20,0.25)';
+      } else {
+        color = 'rgba(100,100,100,0.15)';
+      }
+
+      // Draw filled channel band
+      ctx.fillStyle = color;
+      ctx.fillRect(xLeft, 0, xWidth, h);
+
+      // Draw channel edge lines
+      ctx.strokeStyle = color.replace(/[\d.]+\)$/, '0.6)');
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(xLeft, 0); ctx.lineTo(xLeft, h);
+      ctx.moveTo(xLeft + xWidth, 0); ctx.lineTo(xLeft + xWidth, h);
+      ctx.stroke();
+
+      // Center line
+      ctx.strokeStyle = color.replace(/[\d.]+\)$/, '0.8)');
+      ctx.setLineDash([2, 2]);
+      ctx.beginPath();
+      ctx.moveTo(xCenter, 0); ctx.lineTo(xCenter, h);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Label above
+      const label = (ch.status === 'CONTROL' ? 'Ctrl' : ch.status === 'ACTIVE' ? 'Active' : ch.status) +
+                    ' ' + ch.frequency.toFixed(4);
+      ctx.font = '8px ' + getComputedStyle(document.body).getPropertyValue('--mono');
+      ctx.fillStyle = color.replace(/[\d.]+\)$/, '0.9)');
+      ctx.textAlign = 'center';
+      ctx.fillText(label, xCenter, 9);
+    }
+  },
+
+  /* Draw frequency axis labels below spectrum */
+  drawFreqAxis() {
+    const ctx = this._freqAxisCtx;
+    if (!ctx) return;
+    const w = this._freqAxisW, h = this._freqAxisH;
+    ctx.clearRect(0, 0, w, h);
+
+    if (!this._displayMinFreq || !this._displayMaxFreq) return;
+
+    const minFreq = this._displayMinFreq;
+    const maxFreq = this._displayMaxFreq;
+
+    // Determine tick spacing: aim for ~8-12 labels across the width
+    const bwMHz = (maxFreq - minFreq) / 1e6;
+    let tickMHz;
+    if (bwMHz > 2) tickMHz = 0.5;
+    else if (bwMHz > 0.5) tickMHz = 0.1;
+    else if (bwMHz > 0.1) tickMHz = 0.025;
+    else tickMHz = 0.005;
+
+    const tickHz = tickMHz * 1e6;
+    const startTick = Math.ceil(minFreq / tickHz) * tickHz;
+
+    ctx.font = '9px ' + getComputedStyle(document.body).getPropertyValue('--mono');
+    ctx.fillStyle = '#555';
+    ctx.textAlign = 'center';
+    ctx.strokeStyle = '#333';
+    ctx.lineWidth = 1;
+
+    for (let freq = startTick; freq <= maxFreq; freq += tickHz) {
+      const x = ((freq - minFreq) / (maxFreq - minFreq)) * w;
+      // Tick mark
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, 4);
+      ctx.stroke();
+      // Label
+      const mhz = freq / 1e6;
+      ctx.fillText(mhz.toFixed(tickMHz < 0.01 ? 4 : tickMHz < 0.1 ? 3 : 2), x, 14);
+    }
+  },
+
+  /* Draw channel overlay on waterfall (same bands as spectrum) */
+  drawWfOverlay() {
+    const ctx = this._wfOverlayCtx;
+    if (!ctx) return;
+    const w = this._wfOverlayW, h = this._wfOverlayH;
+    ctx.clearRect(0, 0, w, h);
+
+    if (!this._displayMinFreq || !this._displayMaxFreq || !this._specBins.length) return;
+
+    const minFreq = this._displayMinFreq;
+    const maxFreq = this._displayMaxFreq;
+    const channelBw = 12500;
+
+    const channels = this._lastChannels || [];
+    for (const ch of channels) {
+      if (!ch.frequency || ch.frequency <= 0) continue;
+      const freqHz = ch.frequency * 1e6;
+      if (freqHz < minFreq || freqHz > maxFreq) continue;
+
+      const displayBw = maxFreq - minFreq;
+      const xCenter = ((freqHz - minFreq) / displayBw) * w;
+      const xWidth = (channelBw / displayBw) * w;
+      const xLeft = xCenter - xWidth / 2;
+
+      let color;
+      if (ch.status === 'CONTROL') color = 'rgba(80,80,220,0.15)';
+      else if (ch.status === 'ACTIVE') color = 'rgba(220,180,30,0.20)';
+      else if (ch.status === 'CALL') color = 'rgba(220,120,20,0.15)';
+      else color = 'rgba(100,100,100,0.10)';
+
+      ctx.fillStyle = color;
+      ctx.fillRect(xLeft, 0, xWidth, h);
+
+      // Edge lines
+      ctx.strokeStyle = color.replace(/[\d.]+\)$/, '0.4)');
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      ctx.moveTo(xLeft, 0); ctx.lineTo(xLeft, h);
+      ctx.moveTo(xLeft + xWidth, 0); ctx.lineTo(xLeft + xWidth, h);
+      ctx.stroke();
+    }
+  },
+
+  // --- Waterfall Display ---
+  _wfCtx: null,
+  _wfCanvas: null,
+  _wfW: 0,
+  _wfH: 0,
+  _wfTimer: null,
+  _wfSeq: 0,
+  _wfEnabled: true,
+  _wfColorMap: null,   // pre-computed 256-entry RGBA palette
+
+  wfBuildColorMap() {
+    // SDR-style palette: black → blue → cyan → green → yellow → red → white
+    const stops = [
+      [0,   0,   0,   0],    //   0: black
+      [0,   0,  80, 40],     //  40: dark blue
+      [0,  50, 200, 80],     //  80: blue
+      [0, 180, 220, 120],    // 120: cyan
+      [20,200,  50, 160],    // 160: green
+      [220,220, 20, 200],    // 200: yellow
+      [255, 60, 20, 230],    // 230: red
+      [255,255,255, 255],    // 255: white
+    ];
+    this._wfColorMap = new Uint8Array(256 * 3);
+    for (let s = 0; s < stops.length - 1; s++) {
+      const [r0,g0,b0,v0] = stops[s];
+      const [r1,g1,b1,v1] = stops[s + 1];
+      for (let v = v0; v <= v1; v++) {
+        const t = (v - v0) / (v1 - v0);
+        this._wfColorMap[v * 3]     = Math.round(r0 + t * (r1 - r0));
+        this._wfColorMap[v * 3 + 1] = Math.round(g0 + t * (g1 - g0));
+        this._wfColorMap[v * 3 + 2] = Math.round(b0 + t * (b1 - b0));
+      }
+    }
+  },
+
+  wfInit() {
+    this.wfBuildColorMap();
+    const c = $('waterfall-canvas');
+    this._wfCanvas = c;
+    const dpr = window.devicePixelRatio || 1;
+    const rect = c.getBoundingClientRect();
+    c.width = rect.width * dpr;
+    c.height = rect.height * dpr;
+    const ctx = c.getContext('2d');
+    ctx.scale(dpr, dpr);
+    this._wfCtx = ctx;
+    this._wfW = rect.width;
+    this._wfH = rect.height;
+    window.addEventListener('resize', () => {
+      const r2 = c.getBoundingClientRect();
+      c.width = r2.width * dpr;
+      c.height = r2.height * dpr;
+      const ctx2 = c.getContext('2d');
+      ctx2.scale(dpr, dpr);
+      this._wfCtx = ctx2;
+      this._wfW = r2.width;
+      this._wfH = r2.height;
+    });
+    // Sync toggle UI with initial state
+    this.wfUpdateToggleUI(true);
+  },
+
+  wfStartPoll() {
+    if (this._wfTimer || !this._wfEnabled) return;
+    this._wfTimer = setInterval(() => this.wfFetch(), 200);
+  },
+
+  wfStopPoll() {
+    if (this._wfTimer) { clearInterval(this._wfTimer); this._wfTimer = null; }
+  },
+
+  async wfToggle() {
+    try {
+      const r = await this.api('waterfall/toggle', 'POST');
+      this._wfEnabled = r.enabled;
+      this.wfUpdateToggleUI(r.enabled);
+      if (r.enabled) {
+        this._wfSeq = 0;
+        this.wfStartPoll();
+      } else {
+        this.wfStopPoll();
+      }
+    } catch(e) { /* silent */ }
+  },
+
+  wfUpdateToggleUI(on) {
+    const sw = $('wf-switch');
+    const knob = $('wf-knob');
+    const label = $('wf-label');
+    if (on) {
+      sw.style.background = 'var(--green)';
+      knob.style.left = '14px';
+      label.textContent = 'Enabled';
+    } else {
+      sw.style.background = 'var(--text2)';
+      knob.style.left = '2px';
+      label.textContent = 'Disabled';
+    }
+    $('wf-toggle').checked = on;
+  },
+
+  async wfFetch() {
+    if (!this._wfEnabled) return;
+    try {
+      const r = await this.api('waterfall/data?since=' + this._wfSeq);
+      if (!r.enabled) {
+        this._wfEnabled = false;
+        this.wfUpdateToggleUI(false);
+        this.wfStopPoll();
+        return;
+      }
+      if (r.rows && r.rows.length > 0) {
+        this._wfSeq = r.seq;
+        this.wfRender(r.rows);
+      }
+    } catch(e) { /* silent */ }
+  },
+
+  wfRender(rows) {
+    const c = this._wfCanvas;
+    const ctx = this._wfCtx;
+    if (!ctx || !c || !this._wfColorMap) return;
+    const w = this._wfW, h = this._wfH;
+    const totalCols = (rows.length > 0 && rows[0].length) ? rows[0].length : 512;
+
+    // Zoom: only render columns within the display frequency range
+    const zoom = this._getZoomBinRange(totalCols);
+    const firstCol = zoom ? zoom.first : 0;
+    const zoomCols = zoom ? zoom.count : totalCols;
+    const bw = w / zoomCols;
+    const rowH = 2;   // CSS pixels per row for visibility
+
+    // getImageData/putImageData work in canvas pixel space (not CSS),
+    // so use the actual canvas buffer dimensions.
+    const pw = c.width, ph = c.height;
+    const dpr = pw / w || 1;
+    const pRowH = Math.round(rowH * dpr);
+    const shiftPx = rows.length * pRowH;
+
+    // Scroll existing content down in pixel space
+    if (shiftPx < ph) {
+      const imgData = ctx.getImageData(0, 0, pw, ph - shiftPx);
+      ctx.putImageData(imgData, 0, shiftPx);
+    }
+
+    // Draw new rows at the top (using CSS coordinates via scaled context)
+    const cm = this._wfColorMap;
+    for (let ri = 0; ri < rows.length; ri++) {
+      const row = rows[ri];
+      const y = ri * rowH;
+      for (let ci = 0; ci < zoomCols; ci++) {
+        const v = row[firstCol + ci] || 0;
+        const r = cm[v * 3], g = cm[v * 3 + 1], b = cm[v * 3 + 2];
+        ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
+        ctx.fillRect(ci * bw, y, Math.ceil(bw), rowH);
+      }
+    }
+  },
+
+  // --- Activity Strip ---
+  _actCanvas: null,
+  _actCtx: null,
+  _actData: [],       // array of color strings, one per column
+  _actMax: 300,       // max columns (scrolls after this)
+  _actFrame: null,
+
+  activityInit() {
+    const c = $('activity-canvas');
+    const strip = $('activity-strip');
+    const dpr = window.devicePixelRatio || 1;
+    const w = strip.clientWidth || 400;
+    const h = strip.clientHeight || 32;
+    c.width = w * dpr;
+    c.height = h * dpr;
+    const ctx = c.getContext('2d');
+    ctx.scale(dpr, dpr);
+    this._actCanvas = c;
+    this._actCtx = ctx;
+    this._actMax = w;  // one pixel per column
+    // Resize handler
+    window.addEventListener('resize', () => {
+      const nw = strip.clientWidth || 400;
+      if (nw !== this._actMax) {
+        this._actMax = nw;
+        c.width = nw * dpr;
+        c.height = (strip.clientHeight || 32) * dpr;
+        const ctx2 = c.getContext('2d');
+        ctx2.scale(dpr, dpr);
+        this._actCtx = ctx2;
+        this.activityRender();
+      }
+    });
+  },
+
+  activityPush(line) {
+    $('activity-label').style.display = 'none';
+    let color = null;
+    if (line.includes('CALL START') || line.includes('voice') || line.includes('DUID=0x5')) {
+      color = '#58d68d';  // bright green - voice/LDU
+    } else if (line.includes('SYNC') || line.includes('DUID') || line.includes('NAC=')) {
+      color = '#3fb950';  // green - control channel sync
+    } else if (line.includes('Retun') || line.includes('RETUN')) {
+      color = '#d29922';  // yellow - retune
+    } else if (line.includes('CALL END')) {
+      color = '#555';     // dim - call ended
+    } else if (line.includes('Error') || line.includes('error') || line.includes('PLL not locked')) {
+      color = '#f85149';  // red - error
+    }
+    if (color) {
+      this._actData.push(color);
+      if (this._actData.length > this._actMax) {
+        this._actData = this._actData.slice(-this._actMax);
+      }
+      // Throttle rendering to animation frames
+      if (!this._actFrame) {
+        this._actFrame = requestAnimationFrame(() => {
+          this.activityRender();
+          this._actFrame = null;
+        });
+      }
+    }
+  },
+
+  activityRender() {
+    const ctx = this._actCtx;
+    if (!ctx) return;
+    const c = this._actCanvas;
+    const dpr = window.devicePixelRatio || 1;
+    const w = c.width / dpr;
+    const h = c.height / dpr;
+    ctx.fillStyle = '#0d1117';
+    ctx.fillRect(0, 0, w, h);
+    const data = this._actData;
+    const len = data.length;
+    const startX = w - len;
+    for (let i = 0; i < len; i++) {
+      ctx.fillStyle = data[i];
+      ctx.fillRect(startX + i, 0, 1, h);
+    }
+    // Thin center line for visual reference
+    ctx.fillStyle = 'rgba(255,255,255,0.03)';
+    ctx.fillRect(0, Math.floor(h / 2), w, 1);
+  },
+
+  // --- SDRTrunk Tab Switching ---
+  switchTab(id, btn) {
+    document.querySelectorAll('#main-tab-bar button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    ['nowplaying','talkgroups','tuners','playlist'].forEach(t => {
+      const el = $('tab-' + t);
+      if (el) el.style.display = (t === id) ? 'flex' : 'none';
+    });
+    // Refresh playlist when switching to it
+    if (id === 'playlist') this.renderPlaylist();
+  },
+
+  switchDetailTab(id, btn) {
+    document.querySelectorAll('#detail-tab-bar button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    ['dtab-details','dtab-events','dtab-messages','dtab-channel'].forEach(t => {
+      const el = $(t);
+      if (el) el.style.display = (t === id) ? '' : 'none';
+    });
+  },
+
+  // --- Channel Table Rendering ---
+  _selectedChannel: null,
+
+  renderChannels(channels) {
+    const tbody = $('ch-tbody');
+    if (!tbody) return;
+    if (!channels || !channels.length) {
+      tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#555;padding:20px">No active channels</td></tr>';
+      this.updateAudioBar(null);
+      return;
+    }
+    let html = '';
+    let activeAlias = null;
+    channels.forEach((ch, idx) => {
+      const statusClass = 'ch-' + (ch.status || 'IDLE');
+      const isSelected = (this._selectedChannel === idx);
+      // Try to resolve alias from loaded talkgroups
+      let alias = ch.alias;
+      if (alias === '---' && ch.to !== '---' && this.talkgroups.length) {
+        const tgNum = parseInt(ch.to);
+        const match = this.talkgroups.find(t => t.tg_dec === tgNum);
+        if (match) alias = match.alpha_tag;
+      }
+      if (ch.status === 'ACTIVE') activeAlias = alias !== '---' ? alias : (ch.to !== '---' ? 'TG ' + ch.to : '');
+      html += '<tr class="' + (isSelected ? 'ch-selected' : '') + '" onclick="App.selectChannel(' + idx + ')" style="cursor:pointer">';
+      html += '<td><span class="ch-badge ' + statusClass + '">' + this.esc(ch.status) + '</span></td>';
+      html += '<td>' + this.esc(ch.decoder) + '</td>';
+      html += '<td>' + (ch.from !== '---' ? this.esc(ch.from) : '<span style="color:#555">-----</span>') + '</td>';
+      html += '<td>' + (ch.to !== '---' ? this.esc(ch.to) : '<span style="color:#555">-----</span>') + '</td>';
+      html += '<td>' + (alias !== '---' ? this.esc(alias) : '<span style="color:#555">-----</span>') + '</td>';
+      html += '<td>' + (ch.channel !== '---' ? this.esc(ch.channel) : '<span style="color:#555">-----</span>') + '</td>';
+      html += '<td class="ch-freq">' + (ch.frequency > 0 ? ch.frequency.toFixed(4) : '-----') + '</td>';
+      html += '<td>' + this.esc(ch.name) + '</td>';
+      html += '</tr>';
+    });
+    tbody.innerHTML = html;
+    this.updateAudioBar(activeAlias);
+    // Update SDR footer
+    if (channels.length > 0) {
+      const ctrl = channels.find(c => c.status === 'CONTROL');
+      const active = channels.find(c => c.status === 'ACTIVE');
+      if (ctrl) {
+        $('sdr-system').textContent = 'P25';
+        $('sdr-chan-name').textContent = ctrl.frequency > 0 ? ctrl.frequency.toFixed(4) + ' MHz' : '--';
+      }
+      if (active) {
+        $('sdr-site').textContent = 'TG ' + active.to + ' @ ' + active.frequency.toFixed(4) + ' MHz';
+      } else {
+        $('sdr-site').textContent = 'Monitoring control';
+      }
+    }
+  },
+
+  selectChannel(idx) {
+    this._selectedChannel = idx;
+    // Re-render to highlight
+    const tbody = $('ch-tbody');
+    if (tbody) {
+      const rows = tbody.querySelectorAll('tr');
+      rows.forEach((r, i) => r.classList.toggle('ch-selected', i === idx));
+    }
+    // Update detail panel
+    this.updateChannelDetail(idx);
+  },
+
+  updateChannelDetail(idx) {
+    const det = $('dtab-details');
+    const chDet = $('channel-detail');
+    if (!this._lastChannels || !this._lastChannels[idx]) return;
+    const ch = this._lastChannels[idx];
+    let alias = ch.alias;
+    if (alias === '---' && ch.to !== '---' && this.talkgroups.length) {
+      const match = this.talkgroups.find(t => t.tg_dec === parseInt(ch.to));
+      if (match) alias = match.alpha_tag;
+    }
+    if (det) {
+      det.innerHTML =
+        '<div class="dtl-row"><span class="dtl-lbl">Status:</span><span class="dtl-val"><span class="ch-badge ch-' + ch.status + '">' + ch.status + '</span></span></div>' +
+        '<div class="dtl-row"><span class="dtl-lbl">Decoder:</span><span class="dtl-val">' + this.esc(ch.decoder) + '</span></div>' +
+        '<div class="dtl-row"><span class="dtl-lbl">Frequency:</span><span class="dtl-val" style="font-family:var(--mono)">' + (ch.frequency > 0 ? ch.frequency.toFixed(4) + ' MHz' : '---') + '</span></div>' +
+        '<div class="dtl-row"><span class="dtl-lbl">From:</span><span class="dtl-val">' + this.esc(ch.from) + '</span></div>' +
+        '<div class="dtl-row"><span class="dtl-lbl">To:</span><span class="dtl-val">' + this.esc(ch.to) + '</span></div>' +
+        '<div class="dtl-row"><span class="dtl-lbl">Alias:</span><span class="dtl-val">' + this.esc(alias) + '</span></div>' +
+        '<div class="dtl-row"><span class="dtl-lbl">Name:</span><span class="dtl-val">' + this.esc(ch.name) + '</span></div>';
+    }
+    if (chDet) {
+      chDet.innerHTML =
+        '<div style="margin-bottom:4px;font-weight:600;color:#ccc">' + this.esc(ch.name) + '</div>' +
+        '<div style="color:#888">' + this.esc(ch.decoder) + ' \u00b7 ' + (ch.frequency > 0 ? ch.frequency.toFixed(4) + ' MHz' : '---') + '</div>' +
+        (ch.to !== '---' ? '<div style="color:#888;margin-top:2px">TG: ' + this.esc(ch.to) + (alias !== '---' ? ' (' + this.esc(alias) + ')' : '') + '</div>' : '');
+    }
+  },
+
+  updateAudioBar(activeAlias) {
+    const left = $('audio-left');
+    const right = $('audio-right');
+    if (left) left.textContent = activeAlias || '------';
+    /* Show the active traffic frequency on the right side */
+    if (right) {
+      const active = (this._lastChannels || []).find(c => c.status === 'ACTIVE');
+      right.textContent = active ? active.frequency.toFixed(4) + ' MHz' : '------';
+    }
+  },
+
+  renderPlaylist() {
+    const el = $('playlist-list');
+    const countEl = $('playlist-count');
+    if (!el) return;
+    const tgs = [...this.selectedTGs];
+    if (countEl) countEl.textContent = tgs.length;
+    if (!tgs.length) {
+      el.innerHTML = '<div style="color:#555;padding:8px 0">No talkgroups selected. Use the Talkgroups tab or the right panel to add monitoring targets.</div>';
+      return;
+    }
+    el.innerHTML = tgs.map(id => {
+      const t = this.talkgroups.find(x => x.tg_dec === id);
+      const name = t ? t.alpha_tag : '';
+      const desc = t ? t.description : '';
+      return '<div class="playlist-item"><span class="tg-id">' + id + '</span><span style="color:#b0b8c8">' + this.esc(name) + '</span><span style="color:#555;font-size:10px;margin-left:auto">' + this.esc(desc) + '</span></div>';
+    }).join('');
+  },
+
+  refreshChannels() {
+    this.pollStatus();
   }
 };
 
@@ -634,5 +2139,6 @@ const App = {
 
 App.init();
 </script>
+<footer style="text-align:center;padding:8px 0;color:var(--muted);font-size:11px;opacity:0.6;">ver 0.0007</footer>
 </body>
 </html>

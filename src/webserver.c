@@ -14,6 +14,7 @@
 
 #include "webserver.h"
 #include "radioreference.h"
+#include "bluetooth.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,6 +28,10 @@
 #include <limits.h>
 #include <pthread.h>
 #include <sys/wait.h>
+
+#ifdef USE_RTLSDR
+#include <rtl-sdr.h>
+#endif
 
 #ifdef USE_WEB
 #include <microhttpd.h>
@@ -134,6 +139,97 @@ static void log_add(web_server_t *ws, const char *line)
 /* Parse decoder stdout lines for status info */
 static void parse_log_line(web_server_t *ws, const char *line)
 {
+    /* FFT spectrum data — parse but don't add to log */
+    if (strncmp(line, "SPECTRUM:", 9) == 0) {
+        const char *p = line + 9;
+        for (int i = 0; i < 64 && *p; i++) {
+            ws->spectrum_bins[i] = atoi(p);
+            while (*p && *p != ',') p++;
+            if (*p == ',') p++;
+        }
+        ws->spectrum_valid = true;
+        return; /* don't log spectrum lines */
+    }
+
+    /* Waterfall row data — store in ring buffer, don't add to log */
+    if (strncmp(line, "WATERFALL:", 10) == 0) {
+        if (!ws->wf_enabled) return;
+        const char *p = line + 10;
+        int row = ws->wf_write_pos;
+        for (int i = 0; i < WF_COLS && *p; i++) {
+            int v = atoi(p);
+            if (v < 0) v = 0;
+            if (v > 255) v = 255;
+            ws->wf_data[row][i] = (uint8_t)v;
+            while (*p && *p != ',') p++;
+            if (*p == ',') p++;
+        }
+        ws->wf_write_pos = (row + 1) % WF_ROWS;
+        if (ws->wf_count < WF_ROWS) ws->wf_count++;
+        ws->wf_seq++;
+        return; /* don't log waterfall lines */
+    }
+
+    /* Wideband spectrum data — 512 bins, 0-99 scaled */
+    if (strncmp(line, "WBSPECTRUM:", 11) == 0) {
+        const char *p = line + 11;
+        for (int i = 0; i < WF_COLS && *p; i++) {
+            ws->wideband_bins[i] = atoi(p);
+            while (*p && *p != ',') p++;
+            if (*p == ',') p++;
+        }
+        ws->wideband_valid = true;
+        return;
+    }
+
+    /* Tuner metadata — center_freq,sample_rate */
+    if (strncmp(line, "TUNER:", 6) == 0) {
+        const char *p = line + 6;
+        ws->tuner_center_freq = atof(p);
+        while (*p && *p != ',') p++;
+        if (*p == ',') p++;
+        ws->tuner_sample_rate = atof(p);
+        return;
+    }
+
+    /* Channel table data — parse pipe-delimited entries, don't add to log */
+    if (strncmp(line, "CHANNELS:", 9) == 0) {
+        const char *p = line + 9;
+        ws->channel_count = 0;
+        while (*p && ws->channel_count < MAX_WEB_CHANNELS) {
+            web_channel_entry_t *ch = &ws->channels[ws->channel_count];
+            memset(ch, 0, sizeof(*ch));
+            /* Copy one entry (up to | or EOL) */
+            char entry[512];
+            int ei = 0;
+            while (*p && *p != '|' && *p != '\n' && ei < (int)sizeof(entry) - 1)
+                entry[ei++] = *p++;
+            entry[ei] = '\0';
+            if (*p == '|') p++;
+            /* Split on commas: status,decoder,from,to,alias,chan,freq,name */
+            char *fields[8];
+            int fi = 0;
+            char *ep = entry;
+            fields[fi++] = ep;
+            while (*ep && fi < 8) {
+                if (*ep == ',') { *ep = '\0'; fields[fi++] = ep + 1; }
+                ep++;
+            }
+            if (fi >= 8) {
+                strncpy(ch->status, fields[0], sizeof(ch->status) - 1);
+                strncpy(ch->decoder, fields[1], sizeof(ch->decoder) - 1);
+                strncpy(ch->from_str, fields[2], sizeof(ch->from_str) - 1);
+                strncpy(ch->to_str, fields[3], sizeof(ch->to_str) - 1);
+                strncpy(ch->alias, fields[4], sizeof(ch->alias) - 1);
+                strncpy(ch->channel_str, fields[5], sizeof(ch->channel_str) - 1);
+                ch->frequency = atof(fields[6]);
+                strncpy(ch->name, fields[7], sizeof(ch->name) - 1);
+                ws->channel_count++;
+            }
+        }
+        return;
+    }
+
     /* Look for "CALL START: TG=1234 ... FREQ=851.2125 MHz" */
     const char *tg_ptr = strstr(line, "TG=");
     if (tg_ptr) ws->active_tg = (uint16_t)atoi(tg_ptr + 3);
@@ -152,7 +248,7 @@ static void parse_log_line(web_server_t *ws, const char *line)
 static void *log_reader_thread(void *arg)
 {
     web_server_t *ws = (web_server_t *)arg;
-    char buf[WEB_LOG_LINE_LEN];
+    char buf[DATA_LINE_MAX];  /* large enough for 512-bin WATERFALL/WBSPECTRUM lines */
     FILE *fp = fdopen(ws->decoder_pipe_fd, "r");
     if (!fp) return NULL;
 
@@ -162,8 +258,21 @@ static void *log_reader_thread(void *arg)
         while (len > 0 && (buf[len - 1] == '\n' || buf[len - 1] == '\r'))
             buf[--len] = '\0';
         if (len > 0) {
-            log_add(ws, buf);
-            parse_log_line(ws, buf);
+            /* Parse first — spectrum, waterfall, and channel lines are handled and skipped */
+            if (strncmp(buf, "SPECTRUM:", 9) == 0) {
+                parse_log_line(ws, buf);
+            } else if (strncmp(buf, "WATERFALL:", 10) == 0) {
+                parse_log_line(ws, buf);
+            } else if (strncmp(buf, "WBSPECTRUM:", 11) == 0) {
+                parse_log_line(ws, buf);
+            } else if (strncmp(buf, "TUNER:", 6) == 0) {
+                parse_log_line(ws, buf);
+            } else if (strncmp(buf, "CHANNELS:", 9) == 0) {
+                parse_log_line(ws, buf);
+            } else {
+                log_add(ws, buf);
+                parse_log_line(ws, buf);
+            }
         }
     }
     fclose(fp);
@@ -201,14 +310,30 @@ static int start_decoder(web_server_t *ws, const char *body)
     char dev_str[8], vol_str[8];
     int argc = 0;
 
+    char gain_str[8], ppm_str[8];
+    int ppm = 0;
+    json_get_int(body, "ppm", &ppm);
+
     argv[argc++] = exe_path;
+    argv[argc++] = "--rtlsdr";
     argv[argc++] = "--trunk";
     argv[argc++] = "--control-freq";
     argv[argc++] = freq_str;
 
-    if (device > 0) {
-        snprintf(dev_str, sizeof(dev_str), "%d", device);
-        /* RTL-SDR device handled via config, skip for now */
+    snprintf(dev_str, sizeof(dev_str), "%d", device);
+    argv[argc++] = "--rtl-device";
+    argv[argc++] = dev_str;
+
+    if (gain > 0) {
+        snprintf(gain_str, sizeof(gain_str), "%d", gain);
+        argv[argc++] = "--rtl-gain";
+        argv[argc++] = gain_str;
+    }
+
+    if (ppm != 0) {
+        snprintf(ppm_str, sizeof(ppm_str), "%d", ppm);
+        argv[argc++] = "--rtl-ppm";
+        argv[argc++] = ppm_str;
     }
 
     if (follow_all) {
@@ -286,6 +411,12 @@ static int stop_decoder(web_server_t *ws)
     ws->active_tg = 0;
     ws->active_freq = 0;
     log_add(ws, "Decoder stopped");
+
+    /* Allow USB device time to fully release before any restart.
+     * RTL-SDR on Raspberry Pi needs ~1 second after close before
+     * the device can be reopened reliably. */
+    usleep(1500000);  /* 1.5 seconds */
+
     return 0;
 }
 
@@ -646,12 +777,500 @@ static int api_decoder_status(struct MHD_Connection *conn, web_server_t *ws)
     pos += snprintf(log_json + pos, sizeof(log_json) - (size_t)pos, "]");
     ws->log_read_pos = ws->log_write_pos;
 
-    char resp[sizeof(log_json) + 256];
-    snprintf(resp, sizeof(resp),
-             "{\"running\":%s,\"active_tg\":%u,\"active_freq\":%u,\"log\":%s}",
+    /* Build channels JSON */
+    char chan_json[MAX_WEB_CHANNELS * 320 + 64];
+    int cpos = 0;
+    cpos += snprintf(chan_json + cpos, sizeof(chan_json) - (size_t)cpos, "[");
+    for (int i = 0; i < ws->channel_count && i < MAX_WEB_CHANNELS; i++) {
+        web_channel_entry_t *ch = &ws->channels[i];
+        char se[32], de[32], fe[64], te[64], ae[128], ce[32], ne[128];
+        json_escape(ch->status, se, sizeof(se));
+        json_escape(ch->decoder, de, sizeof(de));
+        json_escape(ch->from_str, fe, sizeof(fe));
+        json_escape(ch->to_str, te, sizeof(te));
+        json_escape(ch->alias, ae, sizeof(ae));
+        json_escape(ch->channel_str, ce, sizeof(ce));
+        json_escape(ch->name, ne, sizeof(ne));
+        cpos += snprintf(chan_json + cpos, sizeof(chan_json) - (size_t)cpos,
+                         "%s{\"status\":\"%s\",\"decoder\":\"%s\",\"from\":\"%s\","
+                         "\"to\":\"%s\",\"alias\":\"%s\",\"channel\":\"%s\","
+                         "\"frequency\":%.4f,\"name\":\"%s\"}",
+                         i > 0 ? "," : "",
+                         se, de, fe, te, ae, ce, ch->frequency, ne);
+    }
+    cpos += snprintf(chan_json + cpos, sizeof(chan_json) - (size_t)cpos, "]");
+
+    size_t resp_sz = sizeof(log_json) + sizeof(chan_json) + 256;
+    char *resp = malloc(resp_sz);
+    if (!resp) return send_json_error(conn, 500, "Out of memory");
+    snprintf(resp, resp_sz,
+             "{\"running\":%s,\"active_tg\":%u,\"active_freq\":%u,\"channels\":%s,\"log\":%s}",
              ws->decoder_running ? "true" : "false",
-             ws->active_tg, ws->active_freq, log_json);
+             ws->active_tg, ws->active_freq, chan_json, log_json);
+    int ret = send_json(conn, 200, resp);
+    free(resp);
+    return ret;
+}
+
+static int api_decoder_spectrum(struct MHD_Connection *conn, web_server_t *ws)
+{
+    /* Prefer wideband spectrum (512 bins from pre-decimation data) when available */
+    if (ws->wideband_valid) {
+        /* Response: {"bins":[...],"wideband":true,"center_freq":N,"sample_rate":N} */
+        char resp[4096];
+        int pos = 0;
+        pos += snprintf(resp + pos, sizeof(resp) - (size_t)pos,
+                        "{\"bins\":[");
+        for (int i = 0; i < WF_COLS; i++) {
+            pos += snprintf(resp + pos, sizeof(resp) - (size_t)pos,
+                            "%s%d", i ? "," : "", ws->wideband_bins[i]);
+        }
+        pos += snprintf(resp + pos, sizeof(resp) - (size_t)pos,
+                        "],\"wideband\":true,\"center_freq\":%.0f,\"sample_rate\":%.0f}",
+                        ws->tuner_center_freq, ws->tuner_sample_rate);
+        return send_json(conn, 200, resp);
+    }
+
+    /* Fallback to narrow-band 64-bin spectrum */
+    if (!ws->spectrum_valid) {
+        return send_json(conn, 200, "{\"bins\":[]}");
+    }
+    char resp[512];
+    int pos = 0;
+    pos += snprintf(resp + pos, sizeof(resp) - (size_t)pos, "{\"bins\":[");
+    for (int i = 0; i < 64; i++) {
+        pos += snprintf(resp + pos, sizeof(resp) - (size_t)pos,
+                        "%s%d", i ? "," : "", ws->spectrum_bins[i]);
+    }
+    pos += snprintf(resp + pos, sizeof(resp) - (size_t)pos, "]}");
     return send_json(conn, 200, resp);
+}
+
+/* ---- Waterfall API ---- */
+
+static int api_waterfall_data(struct MHD_Connection *conn, web_server_t *ws)
+{
+    /* Return recent waterfall rows as JSON: {"seq":N,"enabled":true,"rows":[[v,...],...]}.
+     * Client sends ?since=N, we return rows newer than that sequence number.
+     * If since is 0 or missing, return all available rows. */
+    const char *since_str = MHD_lookup_connection_value(conn, MHD_GET_ARGUMENT_KIND, "since");
+    int since = since_str ? atoi(since_str) : 0;
+
+    if (!ws->wf_enabled || ws->wf_count == 0 || ws->wf_seq <= since) {
+        /* No new data */
+        char resp[64];
+        snprintf(resp, sizeof(resp), "{\"seq\":%d,\"enabled\":%s,\"rows\":[]}",
+                 ws->wf_seq, ws->wf_enabled ? "true" : "false");
+        return send_json(conn, 200, resp);
+    }
+
+    /* How many new rows since the client last fetched? */
+    int new_rows = ws->wf_seq - since;
+    if (new_rows > ws->wf_count) new_rows = ws->wf_count;
+    if (new_rows > WF_ROWS) new_rows = WF_ROWS;
+
+    /* Build response — each row is ~1000 chars, allocate generously */
+    size_t buf_sz = 64 + (size_t)new_rows * (WF_COLS * 4 + 8);
+    char *buf = malloc(buf_sz);
+    if (!buf) return send_json(conn, 200, "{\"seq\":0,\"rows\":[]}");
+
+    int pos = snprintf(buf, buf_sz, "{\"seq\":%d,\"enabled\":true,\"rows\":[", ws->wf_seq);
+
+    /* Walk backwards from write_pos to get rows in chronological order */
+    int start = (ws->wf_write_pos - new_rows + WF_ROWS) % WF_ROWS;
+    for (int r = 0; r < new_rows; r++) {
+        int idx = (start + r) % WF_ROWS;
+        pos += snprintf(buf + pos, buf_sz - (size_t)pos, "%s[", r ? "," : "");
+        for (int c = 0; c < WF_COLS; c++) {
+            pos += snprintf(buf + pos, buf_sz - (size_t)pos,
+                            "%s%d", c ? "," : "", ws->wf_data[idx][c]);
+        }
+        pos += snprintf(buf + pos, buf_sz - (size_t)pos, "]");
+    }
+    pos += snprintf(buf + pos, buf_sz - (size_t)pos, "]}");
+
+    int ret = send_json(conn, 200, buf);
+    free(buf);
+    return ret;
+}
+
+static int api_waterfall_toggle(struct MHD_Connection *conn, web_server_t *ws)
+{
+    ws->wf_enabled = !ws->wf_enabled;
+    /* Reset buffer when enabling to start fresh */
+    if (ws->wf_enabled) {
+        ws->wf_write_pos = 0;
+        ws->wf_count = 0;
+        ws->wf_seq = 0;
+    }
+    char resp[64];
+    snprintf(resp, sizeof(resp), "{\"enabled\":%s}", ws->wf_enabled ? "true" : "false");
+    return send_json(conn, 200, resp);
+}
+
+/* ---- RTL-SDR Device Enumeration ---- */
+
+static int api_rtlsdr_devices(struct MHD_Connection *conn)
+{
+#ifdef USE_RTLSDR
+    int count = rtlsdr_get_device_count();
+
+    size_t buf_sz = 256 + (size_t)count * 256;
+    char *buf = malloc(buf_sz);
+    if (!buf) return send_json_error(conn, 500, "Out of memory");
+
+    int pos = snprintf(buf, buf_sz, "{\"count\":%d,\"available\":true,\"devices\":[", count);
+    for (int i = 0; i < count; i++) {
+        const char *name = rtlsdr_get_device_name((uint32_t)i);
+        char name_esc[128];
+        json_escape(name ? name : "Unknown", name_esc, sizeof(name_esc));
+
+        /* Try to get USB strings for richer info */
+        char manufact[256] = {0}, product[256] = {0}, serial[256] = {0};
+        rtlsdr_get_device_usb_strings((uint32_t)i, manufact, product, serial);
+        char mfg_esc[128], prod_esc[128], ser_esc[128];
+        json_escape(manufact[0] ? manufact : "Unknown", mfg_esc, sizeof(mfg_esc));
+        json_escape(product[0] ? product : "Unknown", prod_esc, sizeof(prod_esc));
+        json_escape(serial[0] ? serial : "", ser_esc, sizeof(ser_esc));
+
+        pos += snprintf(buf + pos, buf_sz - (size_t)pos,
+                        "%s{\"index\":%d,\"name\":\"%s\","
+                        "\"manufacturer\":\"%s\",\"product\":\"%s\",\"serial\":\"%s\"}",
+                        i > 0 ? "," : "", i, name_esc,
+                        mfg_esc, prod_esc, ser_esc);
+    }
+    pos += snprintf(buf + pos, buf_sz - (size_t)pos, "]}");
+
+    int ret = send_json(conn, 200, buf);
+    free(buf);
+    return ret;
+#else
+    return send_json(conn, 200, "{\"count\":0,\"available\":false,\"devices\":[]}");
+#endif
+}
+
+/* ---- RTL-SDR Device Test ---- */
+
+static int api_rtlsdr_test(struct MHD_Connection *conn, const char *body)
+{
+#ifdef USE_RTLSDR
+    int dev_index = 0;
+    json_get_int(body, "device", &dev_index);
+
+    int dev_count = rtlsdr_get_device_count();
+    if (dev_count == 0) {
+        return send_json(conn, 200,
+            "{\"ok\":false,\"error\":\"No RTL-SDR devices detected. Check USB connection.\","
+            "\"step\":\"enumerate\",\"device_count\":0}");
+    }
+    if (dev_index < 0 || dev_index >= dev_count) {
+        char err[256];
+        snprintf(err, sizeof(err),
+            "{\"ok\":false,\"error\":\"Device index %d invalid. Found %d device(s).\","
+            "\"step\":\"validate\",\"device_count\":%d}",
+            dev_index, dev_count, dev_count);
+        return send_json(conn, 200, err);
+    }
+
+    /* Step 1: Get device info before opening */
+    const char *dev_name = rtlsdr_get_device_name((uint32_t)dev_index);
+    char manufact[256] = {0}, product[256] = {0}, serial[256] = {0};
+    rtlsdr_get_device_usb_strings((uint32_t)dev_index, manufact, product, serial);
+
+    /* Step 2: Try to open the device */
+    rtlsdr_dev_t *dev = NULL;
+    int rc = rtlsdr_open(&dev, (uint32_t)dev_index);
+    if (rc != 0 || !dev) {
+        char resp[1024];
+        char name_esc[128];
+        json_escape(dev_name ? dev_name : "Unknown", name_esc, sizeof(name_esc));
+        snprintf(resp, sizeof(resp),
+            "{\"ok\":false,\"error\":\"Failed to open device #%d (%s). Error code: %d. "
+            "Device may be in use or require permissions (try: sudo rmmod dvb_usb_rtl28xxu).\","
+            "\"step\":\"open\",\"device_count\":%d,\"device_name\":\"%s\"}",
+            dev_index, name_esc, rc, dev_count, name_esc);
+        return send_json(conn, 200, resp);
+    }
+
+    /* Step 3: Get tuner type */
+    enum rtlsdr_tuner tuner = rtlsdr_get_tuner_type(dev);
+    const char *tuner_name;
+    switch (tuner) {
+        case RTLSDR_TUNER_E4000:  tuner_name = "E4000"; break;
+        case RTLSDR_TUNER_FC0012: tuner_name = "FC0012"; break;
+        case RTLSDR_TUNER_FC0013: tuner_name = "FC0013"; break;
+        case RTLSDR_TUNER_FC2580: tuner_name = "FC2580"; break;
+        case RTLSDR_TUNER_R820T:  tuner_name = "R820T"; break;
+        case RTLSDR_TUNER_R828D:  tuner_name = "R828D"; break;
+        default:                  tuner_name = "Unknown"; break;
+    }
+
+    /* Step 4: Configure for a basic test read */
+    int sr_ok = rtlsdr_set_sample_rate(dev, 2048000);       /* 2.048 MSPS */
+    int freq_ok = rtlsdr_set_center_freq(dev, 100000000);   /* 100 MHz FM */
+    int gain_ok = rtlsdr_set_tuner_gain_mode(dev, 0);       /* auto gain */
+
+    /* Step 5: Try to read samples */
+    bool samples_ok = false;
+    int samples_read = 0;
+    int buf_reset = rtlsdr_reset_buffer(dev);
+    if (buf_reset == 0) {
+        uint8_t sample_buf[4096];
+        int n_read = 0;
+        int read_rc = rtlsdr_read_sync(dev, sample_buf, sizeof(sample_buf), &n_read);
+        if (read_rc == 0 && n_read > 0) {
+            samples_ok = true;
+            samples_read = n_read;
+        }
+    }
+
+    /* Step 6: Get available gain values */
+    int gains[64];
+    int num_gains = rtlsdr_get_tuner_gains(dev, gains);
+    if (num_gains < 0) num_gains = 0;
+    if (num_gains > 64) num_gains = 64;
+
+    /* Done - close device */
+    rtlsdr_close(dev);
+
+    /* Build response */
+    size_t buf_sz = 2048;
+    char *buf = malloc(buf_sz);
+    if (!buf) return send_json_error(conn, 500, "Out of memory");
+
+    char name_esc[128], mfg_esc[128], prod_esc[128], ser_esc[128], tuner_esc[64];
+    json_escape(dev_name ? dev_name : "Unknown", name_esc, sizeof(name_esc));
+    json_escape(manufact[0] ? manufact : "Unknown", mfg_esc, sizeof(mfg_esc));
+    json_escape(product[0] ? product : "Unknown", prod_esc, sizeof(prod_esc));
+    json_escape(serial[0] ? serial : "", ser_esc, sizeof(ser_esc));
+    json_escape(tuner_name, tuner_esc, sizeof(tuner_esc));
+
+    int pos = snprintf(buf, buf_sz,
+        "{\"ok\":true,"
+        "\"device_index\":%d,\"device_count\":%d,"
+        "\"device_name\":\"%s\","
+        "\"manufacturer\":\"%s\",\"product\":\"%s\",\"serial\":\"%s\","
+        "\"tuner\":\"%s\","
+        "\"sample_rate_set\":%s,\"center_freq_set\":%s,\"gain_mode_set\":%s,"
+        "\"samples_ok\":%s,\"samples_read\":%d,"
+        "\"num_gains\":%d,\"gains\":[",
+        dev_index, dev_count,
+        name_esc,
+        mfg_esc, prod_esc, ser_esc,
+        tuner_esc,
+        sr_ok == 0 ? "true" : "false",
+        freq_ok == 0 ? "true" : "false",
+        gain_ok == 0 ? "true" : "false",
+        samples_ok ? "true" : "false", samples_read,
+        num_gains);
+
+    for (int i = 0; i < num_gains; i++) {
+        pos += snprintf(buf + pos, buf_sz - (size_t)pos,
+                        "%s%.1f", i > 0 ? "," : "", gains[i] / 10.0);
+    }
+    pos += snprintf(buf + pos, buf_sz - (size_t)pos, "]}");
+
+    int ret = send_json(conn, 200, buf);
+    free(buf);
+    return ret;
+#else
+    return send_json(conn, 200,
+        "{\"ok\":false,\"error\":\"RTL-SDR support not compiled in. Rebuild with RTLSDR=1.\","
+        "\"step\":\"compile\",\"device_count\":0}");
+#endif
+}
+
+/* ---- Bluetooth API ---- */
+
+static int api_bt_status(struct MHD_Connection *conn)
+{
+    bt_adapter_status_t st;
+    if (bt_get_status(&st) != 0) {
+#ifdef USE_BT
+        return send_json(conn, 200,
+            "{\"available\":false,\"error\":\"No Bluetooth adapter found\"}");
+#else
+        return send_json(conn, 200,
+            "{\"available\":false,\"compiled\":false,"
+            "\"error\":\"Bluetooth support not compiled in. Rebuild with BT=1.\"}");
+#endif
+    }
+
+    char name_esc[128], mac_esc[32];
+    json_escape(st.adapter_name, name_esc, sizeof(name_esc));
+    json_escape(st.adapter_mac, mac_esc, sizeof(mac_esc));
+
+    char resp[512];
+    snprintf(resp, sizeof(resp),
+             "{\"available\":true,\"compiled\":true,"
+             "\"powered\":%s,\"discovering\":%s,"
+             "\"name\":\"%s\",\"mac\":\"%s\"}",
+             st.powered ? "true" : "false",
+             st.discovering ? "true" : "false",
+             name_esc, mac_esc);
+    return send_json(conn, 200, resp);
+}
+
+static int api_bt_power(struct MHD_Connection *conn, const char *body)
+{
+    bool on = true;
+    json_get_bool(body, "on", &on);
+    if (bt_set_power(on) != 0)
+        return send_json_error(conn, 500, "Failed to change Bluetooth power");
+    return send_json(conn, 200, "{\"ok\":true}");
+}
+
+static int api_bt_scan(struct MHD_Connection *conn, const char *body)
+{
+    int duration = 5;
+    json_get_int(body, "duration", &duration);
+    if (duration < 1) duration = 1;
+    if (duration > 30) duration = 30;
+
+    /* Ensure adapter is powered on first */
+    bt_set_power(true);
+
+    if (bt_scan(duration) != 0)
+        return send_json_error(conn, 500, "Bluetooth scan failed");
+
+    /* Return device list after scan */
+    bt_device_list_t list;
+    if (bt_list_devices(&list) != 0)
+        return send_json_error(conn, 500, "Failed to list devices after scan");
+
+    size_t buf_sz = 256 + (size_t)list.count * 384;
+    char *buf = malloc(buf_sz);
+    if (!buf) return send_json_error(conn, 500, "Out of memory");
+
+    int pos = snprintf(buf, buf_sz, "{\"ok\":true,\"devices\":[");
+    for (int i = 0; i < list.count; i++) {
+        bt_device_t *d = &list.devices[i];
+        char n_esc[256], icon_esc[64];
+        json_escape(d->name, n_esc, sizeof(n_esc));
+        json_escape(d->icon, icon_esc, sizeof(icon_esc));
+        pos += snprintf(buf + pos, buf_sz - (size_t)pos,
+                        "%s{\"mac\":\"%s\",\"name\":\"%s\","
+                        "\"paired\":%s,\"connected\":%s,"
+                        "\"trusted\":%s,\"icon\":\"%s\"}",
+                        i > 0 ? "," : "",
+                        d->mac, n_esc,
+                        d->paired ? "true" : "false",
+                        d->connected ? "true" : "false",
+                        d->trusted ? "true" : "false",
+                        icon_esc);
+    }
+    pos += snprintf(buf + pos, buf_sz - (size_t)pos, "]}");
+
+    int ret = send_json(conn, 200, buf);
+    free(buf);
+    return ret;
+}
+
+static int api_bt_devices(struct MHD_Connection *conn)
+{
+    bt_device_list_t list;
+    if (bt_list_devices(&list) != 0)
+        return send_json_error(conn, 500, "Failed to list Bluetooth devices");
+
+    size_t buf_sz = 256 + (size_t)list.count * 384;
+    char *buf = malloc(buf_sz);
+    if (!buf) return send_json_error(conn, 500, "Out of memory");
+
+    int pos = snprintf(buf, buf_sz, "{\"devices\":[");
+    for (int i = 0; i < list.count; i++) {
+        bt_device_t *d = &list.devices[i];
+        char n_esc[256], icon_esc[64];
+        json_escape(d->name, n_esc, sizeof(n_esc));
+        json_escape(d->icon, icon_esc, sizeof(icon_esc));
+        pos += snprintf(buf + pos, buf_sz - (size_t)pos,
+                        "%s{\"mac\":\"%s\",\"name\":\"%s\","
+                        "\"paired\":%s,\"connected\":%s,"
+                        "\"trusted\":%s,\"icon\":\"%s\"}",
+                        i > 0 ? "," : "",
+                        d->mac, n_esc,
+                        d->paired ? "true" : "false",
+                        d->connected ? "true" : "false",
+                        d->trusted ? "true" : "false",
+                        icon_esc);
+    }
+    pos += snprintf(buf + pos, buf_sz - (size_t)pos, "]}");
+
+    int ret = send_json(conn, 200, buf);
+    free(buf);
+    return ret;
+}
+
+static int api_bt_pair(struct MHD_Connection *conn, const char *body)
+{
+    char mac[BT_MAC_LEN] = {0};
+    json_get_str(body, "mac", mac, sizeof(mac));
+    if (mac[0] == '\0')
+        return send_json_error(conn, 400, "Missing 'mac' parameter");
+    if (bt_pair(mac) != 0)
+        return send_json_error(conn, 500, "Pairing failed");
+    bt_trust(mac);
+    return send_json(conn, 200, "{\"ok\":true}");
+}
+
+static int api_bt_connect(struct MHD_Connection *conn, const char *body)
+{
+    char mac[BT_MAC_LEN] = {0};
+    json_get_str(body, "mac", mac, sizeof(mac));
+    if (mac[0] == '\0')
+        return send_json_error(conn, 400, "Missing 'mac' parameter");
+    if (bt_connect(mac) != 0)
+        return send_json_error(conn, 500, "Connection failed");
+    return send_json(conn, 200, "{\"ok\":true}");
+}
+
+static int api_bt_disconnect(struct MHD_Connection *conn, const char *body)
+{
+    char mac[BT_MAC_LEN] = {0};
+    json_get_str(body, "mac", mac, sizeof(mac));
+    if (mac[0] == '\0')
+        return send_json_error(conn, 400, "Missing 'mac' parameter");
+    if (bt_disconnect(mac) != 0)
+        return send_json_error(conn, 500, "Disconnect failed");
+    return send_json(conn, 200, "{\"ok\":true}");
+}
+
+static int api_bt_remove(struct MHD_Connection *conn, const char *body)
+{
+    char mac[BT_MAC_LEN] = {0};
+    json_get_str(body, "mac", mac, sizeof(mac));
+    if (mac[0] == '\0')
+        return send_json_error(conn, 400, "Missing 'mac' parameter");
+    if (bt_remove(mac) != 0)
+        return send_json_error(conn, 500, "Remove failed");
+    return send_json(conn, 200, "{\"ok\":true}");
+}
+
+static int api_bt_volume_get(struct MHD_Connection *conn)
+{
+    int vol = 0;
+    if (bt_get_volume(&vol) != 0)
+        return send_json_error(conn, 500, "Could not read volume");
+    char resp[64];
+    snprintf(resp, sizeof(resp), "{\"volume\":%d}", vol);
+    return send_json(conn, 200, resp);
+}
+
+static int api_bt_volume_set(struct MHD_Connection *conn, const char *body)
+{
+    int vol = 50;
+    json_get_int(body, "volume", &vol);
+    if (bt_set_volume(vol) != 0)
+        return send_json_error(conn, 500, "Could not set volume");
+    char resp[64];
+    snprintf(resp, sizeof(resp), "{\"ok\":true,\"volume\":%d}", vol);
+    return send_json(conn, 200, resp);
+}
+
+static int api_bt_test(struct MHD_Connection *conn)
+{
+    if (bt_test_audio() != 0)
+        return send_json_error(conn, 500, "Could not play test tone");
+    return send_json(conn, 200, "{\"ok\":true}");
 }
 
 /* ---- Request Handling ---- */
@@ -733,6 +1352,39 @@ static enum MHD_Result handle_request(void *cls, struct MHD_Connection *connecti
             ret = api_decoder_stop(connection, ws);
         else if (strncmp(api_path, "decoder/status", 14) == 0 && strcmp(method, "GET") == 0)
             ret = api_decoder_status(connection, ws);
+        else if (strcmp(api_path, "decoder/spectrum") == 0 && strcmp(method, "GET") == 0)
+            ret = api_decoder_spectrum(connection, ws);
+        else if (strcmp(api_path, "waterfall/data") == 0 && strcmp(method, "GET") == 0)
+            ret = api_waterfall_data(connection, ws);
+        else if (strcmp(api_path, "waterfall/toggle") == 0 && strcmp(method, "POST") == 0)
+            ret = api_waterfall_toggle(connection, ws);
+        else if (strncmp(api_path, "rtlsdr/devices", 14) == 0 && strcmp(method, "GET") == 0)
+            ret = api_rtlsdr_devices(connection);
+        else if (strcmp(api_path, "rtlsdr/test") == 0 && strcmp(method, "POST") == 0)
+            ret = api_rtlsdr_test(connection, ci->post_data);
+        /* Bluetooth API */
+        else if (strcmp(api_path, "bt/status") == 0 && strcmp(method, "GET") == 0)
+            ret = api_bt_status(connection);
+        else if (strcmp(api_path, "bt/power") == 0 && strcmp(method, "POST") == 0)
+            ret = api_bt_power(connection, ci->post_data);
+        else if (strcmp(api_path, "bt/scan") == 0 && strcmp(method, "POST") == 0)
+            ret = api_bt_scan(connection, ci->post_data);
+        else if (strcmp(api_path, "bt/devices") == 0 && strcmp(method, "GET") == 0)
+            ret = api_bt_devices(connection);
+        else if (strcmp(api_path, "bt/pair") == 0 && strcmp(method, "POST") == 0)
+            ret = api_bt_pair(connection, ci->post_data);
+        else if (strcmp(api_path, "bt/connect") == 0 && strcmp(method, "POST") == 0)
+            ret = api_bt_connect(connection, ci->post_data);
+        else if (strcmp(api_path, "bt/disconnect") == 0 && strcmp(method, "POST") == 0)
+            ret = api_bt_disconnect(connection, ci->post_data);
+        else if (strcmp(api_path, "bt/remove") == 0 && strcmp(method, "POST") == 0)
+            ret = api_bt_remove(connection, ci->post_data);
+        else if (strcmp(api_path, "bt/volume") == 0 && strcmp(method, "GET") == 0)
+            ret = api_bt_volume_get(connection);
+        else if (strcmp(api_path, "bt/volume") == 0 && strcmp(method, "POST") == 0)
+            ret = api_bt_volume_set(connection, ci->post_data);
+        else if (strcmp(api_path, "bt/test") == 0 && strcmp(method, "POST") == 0)
+            ret = api_bt_test(connection);
         else
             ret = send_json_error(connection, 404, "Unknown API endpoint");
     }
@@ -757,6 +1409,7 @@ void web_init(web_server_t *ws)
     ws->port = WEB_DEFAULT_PORT;
     ws->decoder_pid = -1;
     ws->decoder_pipe_fd = -1;
+    ws->wf_enabled = true;  /* waterfall on by default */
     strncpy(ws->www_dir, "./www", sizeof(ws->www_dir) - 1);
 }
 

@@ -9,6 +9,15 @@
 #include <string.h>
 #include <stdio.h>
 #include <math.h>
+#include <time.h>
+
+/* Get monotonic time in seconds */
+static double get_monotonic_time(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec + ts.tv_nsec / 1e9;
+}
 
 /* ---- Internal: check if a talkgroup is in our watch list ---- */
 
@@ -62,7 +71,8 @@ static void on_grant(const tsbk_grant_t *grant, void *user_data)
             call->encrypted = grant->encrypted;
 
             if (call->start_time == 0.0) {
-                call->start_time = 0;  /* Will be set by main loop */
+                call->start_time = get_monotonic_time();
+                call->last_activity = call->start_time;
             }
 
             /* Check if this is our target talkgroup and we're on control */
@@ -184,9 +194,7 @@ void trunk_feed_control_dibit(trunk_controller_t *tc, dibit_t dibit)
 void trunk_notify_voice(trunk_controller_t *tc)
 {
     if (tc->active_call_index >= 0 && tc->active_call_index < MAX_ACTIVE_CALLS) {
-        /* Use a simple incrementing counter as "time" - real timestamps
-         * come from the main loop calling trunk_check_timeout */
-        tc->calls[tc->active_call_index].last_activity = 1e18; /* reset by check_timeout */
+        tc->calls[tc->active_call_index].last_activity = get_monotonic_time();
     }
 }
 
@@ -237,12 +245,7 @@ void trunk_check_timeout(trunk_controller_t *tc, double current_time)
 
     active_call_t *call = &tc->calls[tc->active_call_index];
 
-    /* Update last_activity if it was flagged */
-    if (call->last_activity > 1e17) {
-        call->last_activity = current_time;
-    }
-
-    /* Check timeout */
+    /* Check timeout — if no voice activity for CALL_TIMEOUT_SEC, return to control */
     if (call->last_activity > 0.0 &&
         (current_time - call->last_activity) > CALL_TIMEOUT_SEC) {
 

@@ -6,6 +6,7 @@
 #   make RTLSDR=1 ALSA=1    - Build with RTL-SDR + live audio output
 #   make RTLSDR=1 ALSA=1 CURL=1 - Full build with RadioReference lookup
 #   make RTLSDR=1 ALSA=1 CURL=1 WEB=1 - Full build with web interface
+#   make RTLSDR=1 ALSA=1 CURL=1 WEB=1 BT=1 - Full build with Bluetooth audio
 #   make DEBUG=1             - Build with debug symbols
 #   make clean               - Remove build artifacts
 #
@@ -21,7 +22,7 @@
 #   make CC=aarch64-linux-gnu-gcc RTLSDR=1 ALSA=1
 
 CC ?= gcc
-CFLAGS = -std=c99 -D_POSIX_C_SOURCE=199309L -Wall -Wextra -Wpedantic -O2
+CFLAGS = -std=c99 -D_POSIX_C_SOURCE=200809L -D_DEFAULT_SOURCE -Wall -Wextra -Wpedantic -O2
 LDFLAGS = -lm -lrt
 
 # Source files
@@ -40,7 +41,9 @@ SRCS = $(SRC_DIR)/main.c \
        $(SRC_DIR)/radioreference.c \
        $(SRC_DIR)/webserver.c \
        $(SRC_DIR)/source.c \
-       $(SRC_DIR)/output.c
+       $(SRC_DIR)/output.c \
+       $(SRC_DIR)/bluetooth.c \
+       $(SRC_DIR)/fft.c
 
 OBJS = $(SRCS:.c=.o)
 TARGET = p25p2_decoder
@@ -69,6 +72,11 @@ ifdef WEB
     LDFLAGS += -lmicrohttpd -lpthread
 endif
 
+# Bluetooth audio support (optional, requires bluez)
+ifdef BT
+    CFLAGS += -DUSE_BT
+endif
+
 # Debug build
 ifdef DEBUG
     CFLAGS += -g -O0 -DDEBUG
@@ -83,7 +91,7 @@ ifeq ($(OS),Windows_NT)
     LDFLAGS += -lws2_32
 endif
 
-.PHONY: all clean install
+.PHONY: all clean install test_signal
 
 all: $(TARGET)
 
@@ -91,11 +99,22 @@ $(TARGET): $(OBJS)
 	$(CC) $(OBJS) -o $@ $(LDFLAGS)
 	@echo "Build complete: $(TARGET)"
 
+# Diagnostic test tool — builds standalone from test_signal.c only
+TEST_CFLAGS = -std=c99 -D_POSIX_C_SOURCE=200809L -D_DEFAULT_SOURCE -Wall -O2
+TEST_LDFLAGS = -lm
+ifdef RTLSDR
+    TEST_CFLAGS += -DUSE_RTLSDR
+    TEST_LDFLAGS += -lrtlsdr -lusb-1.0
+endif
+test_signal: $(SRC_DIR)/test_signal.c
+	$(CC) $(TEST_CFLAGS) -o $@ $< $(TEST_LDFLAGS)
+	@echo "Build complete: test_signal"
+
 $(SRC_DIR)/%.o: $(SRC_DIR)/%.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
 clean:
-	rm -f $(OBJS) $(TARGET)
+	rm -f $(OBJS) $(TARGET) test_signal
 	@echo "Clean complete"
 
 install: $(TARGET)

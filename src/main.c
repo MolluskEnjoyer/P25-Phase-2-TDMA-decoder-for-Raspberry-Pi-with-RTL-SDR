@@ -31,6 +31,7 @@
 #include <stdarg.h>
 #include <inttypes.h>
 #include <time.h>
+#include <math.h>
 
 #include "p25p2_types.h"
 #include "config.h"
@@ -45,6 +46,7 @@
 #include "audio_out.h"
 #include "radioreference.h"
 #include "webserver.h"
+#include "fft.h"
 
 #define VERSION "2.0.0"
 #define BLOCK_SIZE 2048
@@ -139,6 +141,7 @@ static void on_dibit(dibit_t dibit, void *user_data)
 static void on_control_dibit(dibit_t dibit, void *user_data)
 {
     app_ctx_t *app = (app_ctx_t *)user_data;
+    app->total_dibits++;
     trunk_feed_control_dibit(&app->trunk, dibit);
 }
 
@@ -169,7 +172,8 @@ static void on_sync(bool locked, void *user_data)
     }
 }
 
-/* Retune callback: trunking controller → RTL-SDR */
+/* Retune callback: trunking controller → RTL-SDR
+ * Also resets the appropriate demodulator/framer for the new channel. */
 static void on_retune(double freq_hz, void *user_data)
 {
     app_ctx_t *app = (app_ctx_t *)user_data;
@@ -177,9 +181,22 @@ static void on_retune(double freq_hz, void *user_data)
         fprintf(stderr, "[TRUNK] Retuning to %.6f MHz\n", freq_hz / 1e6);
     }
     source_retune(&app->source, freq_hz);
+
+    /* Determine which demod chain to reset based on direction of retune.
+     * If we're going to the control freq → reset C4FM for fresh sync.
+     * If we're going to a traffic freq → reset DQPSK demod + framer. */
+    double ctrl = app->config.control_freq;
+    if (fabs(freq_hz - ctrl) < 1000.0) {
+        /* Returning to control channel */
+        c4fm_reset(&app->c4fm);
+    } else {
+        /* Going to traffic channel */
+        demod_reset(&app->demod);
+        framer_reset(&app->framer);
+    }
 }
 
-/* Call start callback: trunking controller → UI */
+/* Call start callback: trunking controller → UI + pipeline reset */
 static void on_call_start(uint16_t group_id, uint32_t source_id,
                           double freq, void *user_data)
 {
@@ -189,15 +206,42 @@ static void on_call_start(uint16_t group_id, uint32_t source_id,
              "*** CALL START: TG=%u SRC=%u FREQ=%.6f MHz ***",
              group_id, source_id, freq / 1e6);
     output_message(&app->output, msg, -1);
+
+    /* Reset Phase 2 demod + framer so they start with clean state
+     * on the new traffic frequency. Stale PLL/timing state from the
+     * control channel (or a previous traffic channel) will prevent
+     * sync acquisition. */
+    demod_reset(&app->demod);
+    framer_reset(&app->framer);
 }
 
-/* Call end callback: trunking controller → UI */
+/* Call end callback: trunking controller → UI + pipeline reset */
 static void on_call_end(uint16_t group_id, void *user_data)
 {
     app_ctx_t *app = (app_ctx_t *)user_data;
     char msg[128];
     snprintf(msg, sizeof(msg), "*** CALL END: TG=%u ***", group_id);
     output_message(&app->output, msg, -1);
+
+    /* Reset C4FM demod so control channel sync re-acquires cleanly
+     * after we retune back from the traffic channel. */
+    c4fm_reset(&app->c4fm);
+}
+
+/* PTT/END_PTT callback: Phase 2 decoder → trunking controller.
+ * This closes the feedback loop: the decoder tells the trunking controller
+ * when a call actually starts/ends on the traffic channel. */
+static void on_ptt(bool is_ptt, uint16_t group_id, uint32_t source_id,
+                   void *user_data)
+{
+    app_ctx_t *app = (app_ctx_t *)user_data;
+    if (app->config.mode != MODE_TRUNK) return;
+
+    if (is_ptt) {
+        trunk_notify_ptt(&app->trunk, group_id, source_id);
+    } else {
+        trunk_notify_end_ptt(&app->trunk, group_id);
+    }
 }
 
 /* ---- Usage ---- */
@@ -232,6 +276,11 @@ static void print_usage(const char *prog)
     printf("  --audio                Enable live audio output\n");
     printf("  --audio-device <name>  ALSA device (default: \"default\")\n");
     printf("  --volume <0-100>       Audio volume (default: 80)\n\n");
+    printf("RTL-SDR options:\n");
+    printf("  --rtlsdr               Use RTL-SDR as source\n");
+    printf("  --rtl-device <index>   RTL-SDR device index (default: 0)\n");
+    printf("  --rtl-gain <dB>        RTL-SDR gain in dB (0=auto, default: 0)\n");
+    printf("  --rtl-ppm <ppm>        RTL-SDR frequency correction PPM\n\n");
     printf("RadioReference lookup options:\n");
     printf("  --rr-user <user>       RadioReference.com username\n");
     printf("  --rr-pass <pass>       RadioReference.com password\n");
@@ -249,8 +298,8 @@ static void print_usage(const char *prog)
     printf("Examples:\n");
     printf("  %s -c p25p2.conf\n", prog);
     printf("  %s -f capture.raw -t u8 -r 25000 -v\n", prog);
-    printf("  %s --trunk --control-freq 851000000 -g 1234 --audio\n", prog);
-    printf("  %s --trunk --control-freq 851000000 --follow-all --audio -v\n", prog);
+    printf("  %s --rtlsdr --trunk --control-freq 851000000 -g 1234 --audio\n", prog);
+    printf("  %s --rtlsdr --trunk --control-freq 851000000 --follow-all --audio -v\n", prog);
     printf("  %s --rr-user myuser --rr-pass mypass --rr-zipcode 76102\n", prog);
     printf("  %s --rr-user myuser --rr-pass mypass --rr-system 8043\n", prog);
     printf("  %s --web --web-port 8080\n", prog);
@@ -366,6 +415,18 @@ static int parse_args(int argc, char **argv, p25p2_config_t *cfg)
         else if (strcmp(argv[i], "--www-dir") == 0 && i + 1 < argc) {
             strncpy(g_www_dir, argv[++i], sizeof(g_www_dir) - 1);
         }
+        else if (strcmp(argv[i], "--rtlsdr") == 0) {
+            cfg->source_type = SOURCE_RTLSDR;
+        }
+        else if (strcmp(argv[i], "--rtl-device") == 0 && i + 1 < argc) {
+            cfg->rtlsdr_device_index = atoi(argv[++i]);
+        }
+        else if (strcmp(argv[i], "--rtl-gain") == 0 && i + 1 < argc) {
+            cfg->rtlsdr_gain = atoi(argv[++i]);
+        }
+        else if (strcmp(argv[i], "--rtl-ppm") == 0 && i + 1 < argc) {
+            cfg->rtlsdr_ppm = atoi(argv[++i]);
+        }
         else {
             fprintf(stderr, "Unknown argument: %s\n", argv[i]);
             return -1;
@@ -389,7 +450,12 @@ static int run_decoder(app_ctx_t *app)
 
     while (g_running && source_has_data(&app->source)) {
         int n = source_read(&app->source, i_buf, q_buf, BLOCK_SIZE);
-        if (n <= 0) break;
+        if (n <= 0) {
+            printf("DIAG:SDR DECODE LOOP EXIT: source_read=%d eof=%d open=%d\n",
+                   n, app->source.eof, app->source.is_open);
+            fflush(stdout);
+            break;
+        }
 
         app->total_samples += n;
         demod_process(&app->demod, i_buf, q_buf, n);
@@ -424,10 +490,23 @@ static int run_trunking(app_ctx_t *app)
     /* Start on control channel */
     trunk_start(&app->trunk);
 
+    /* Enable waterfall raw-sample capture (toggled by web UI) */
+    app->source.wf_capture = true;
+
     struct timespec ts;
+    double last_fft_time = 0.0;
+    double last_wf_time  = 0.0;
+    double last_chan_time = 0.0;
+    double last_tuner_time = 0.0;
+    double last_diag_time = 0.0;
     while (g_running && source_has_data(&app->source)) {
         int n = source_read(&app->source, i_buf, q_buf, BLOCK_SIZE);
-        if (n <= 0) break;
+        if (n <= 0) {
+            printf("DIAG:SDR TRUNK LOOP EXIT: source_read=%d eof=%d open=%d\n",
+                   n, app->source.eof, app->source.is_open);
+            fflush(stdout);
+            break;
+        }
 
         app->total_samples += n;
 
@@ -447,6 +526,106 @@ static int run_trunking(app_ctx_t *app)
         clock_gettime(CLOCK_MONOTONIC, &ts);
         double now = ts.tv_sec + ts.tv_nsec / 1e9;
         trunk_check_timeout(&app->trunk, now);
+
+        /* Emit FFT spectrum data every ~500ms for the web UI */
+        if (now - last_fft_time >= 0.5 && n >= FFT_SIZE) {
+            /* Narrow-band spectrum (legacy, post-decimation) */
+            int bins[FFT_BINS];
+            fft_spectrum(i_buf, q_buf, n, bins);
+            printf("SPECTRUM:");
+            for (int si = 0; si < FFT_BINS; si++)
+                printf("%s%d", si ? "," : "", bins[si]);
+            printf("\n");
+
+            /* Wideband spectrum (pre-decimation, 512 bins) for full-bandwidth display */
+            if (app->source.wf_capture && app->source.wf_len > 0) {
+                int wb_bins[WF_FFT_BINS];
+                fft_wideband_spectrum(app->source.wf_i, app->source.wf_q,
+                                      app->source.wf_len, wb_bins);
+                printf("WBSPECTRUM:");
+                for (int si = 0; si < WF_FFT_BINS; si++)
+                    printf("%s%d", si ? "," : "", wb_bins[si]);
+                printf("\n");
+            }
+
+            fflush(stdout);
+            last_fft_time = now;
+        }
+
+        /* Emit tuner metadata every ~5 seconds for frequency axis display */
+        if (now - last_tuner_time >= 5.0) {
+            double capture_rate = app->source.sample_rate;
+            double center = app->source.frequency;
+            printf("TUNER:%.0f,%.0f\n", center, capture_rate);
+            fflush(stdout);
+            last_tuner_time = now;
+        }
+
+        /* Emit wideband waterfall row every ~100ms (pre-decimation data) */
+        if (app->source.wf_capture && app->source.wf_len > 0 &&
+            now - last_wf_time >= 0.1) {
+            uint8_t wf_row[WF_FFT_BINS];
+            fft_waterfall(app->source.wf_i, app->source.wf_q,
+                          app->source.wf_len, wf_row);
+            printf("WATERFALL:");
+            for (int wi = 0; wi < WF_FFT_BINS; wi++)
+                printf("%s%d", wi ? "," : "", wf_row[wi]);
+            printf("\n");
+            fflush(stdout);
+            last_wf_time = now;
+        }
+
+        /* Emit trunking diagnostic every ~10 seconds */
+        if (now - last_diag_time >= 10.0) {
+            printf("DIAG:TRUNK state=%d synced=%d inv=%d tsbks=%d grants=%d followed=%d bands=",
+                   (int)state,
+                   app->trunk.tsbk.synced ? 1 : 0,
+                   app->trunk.tsbk.polarity_inverted ? 1 : 0,
+                   0 /* placeholder */,
+                   app->trunk.total_grants,
+                   app->trunk.total_followed);
+            for (int bi = 0; bi < MAX_FREQ_BANDS; bi++) {
+                if (app->trunk.tsbk.freq_bands[bi].valid)
+                    printf("%d:%.1fMHz ", bi, app->trunk.tsbk.freq_bands[bi].base_freq / 1e6);
+            }
+            printf("\n");
+            fflush(stdout);
+            last_diag_time = now;
+        }
+
+        /* Emit channel table every ~2 seconds for web UI */
+        if (now - last_chan_time >= 2.0) {
+            printf("CHANNELS:");
+            /* Show CONTROL entry — status reflects whether we're currently
+             * on the control channel or have followed a call to traffic */
+            const char *ctrl_status = (state == TRUNK_STATE_TRAFFIC ||
+                                       state == TRUNK_STATE_TUNING)
+                                      ? "CONTROL" : "CONTROL";
+            printf("%s,P25-1,---,---,---,---,%.4f,Control",
+                   ctrl_status, app->config.control_freq / 1e6);
+
+            /* Show each tracked call — the one being followed is ACTIVE,
+             * other known calls show as CALL */
+            for (int ci = 0; ci < MAX_ACTIVE_CALLS; ci++) {
+                if (app->trunk.calls[ci].active) {
+                    const char *cst;
+                    if (ci == app->trunk.active_call_index &&
+                        state == TRUNK_STATE_TRAFFIC)
+                        cst = "ACTIVE";
+                    else
+                        cst = "CALL";
+                    printf("|%s,P25-2,%u,%u,---,%u,%.4f,TRAFFIC",
+                           cst,
+                           app->trunk.calls[ci].source_id,
+                           app->trunk.calls[ci].group_id,
+                           app->trunk.calls[ci].channel_num,
+                           app->trunk.calls[ci].frequency / 1e6);
+                }
+            }
+            printf("\n");
+            fflush(stdout);
+            last_chan_time = now;
+        }
     }
 
     return 0;
@@ -472,7 +651,8 @@ static int init_trunking(app_ctx_t *app)
     trunk_set_retune_callback(&app->trunk, on_retune, app);
     trunk_set_call_callbacks(&app->trunk, on_call_start, on_call_end, app);
 
-    /* Initialize C4FM demodulator for Phase 1 control channel */
+    /* Initialize C4FM demodulator for Phase 1 control channel.
+     * sample_rate in config is the effective (post-decimation) rate. */
     c4fm_init(&app->c4fm, app->config.sample_rate);
     c4fm_set_callback(&app->c4fm, on_control_dibit, app);
     c4fm_start(&app->c4fm);
@@ -495,6 +675,10 @@ static int init_trunking(app_ctx_t *app)
 
     /* Wire voice callback from decoder */
     decoder_set_voice_callback(&app->decoder, on_voice, app);
+
+    /* Wire PTT/END_PTT callback so trunking controller knows when calls
+     * start/end on the traffic channel (enables return to control). */
+    decoder_set_ptt_callback(&app->decoder, on_ptt, app);
 
     return 0;
 }
@@ -639,12 +823,28 @@ int main(int argc, char **argv)
             return 1;
         }
         /* Set initial frequency to control channel */
-        if (g_app.config.frequency <= 0)
-            g_app.config.frequency = g_app.config.control_freq;
+        g_app.config.frequency = g_app.config.control_freq;
     } else {
         if (g_app.config.source_type != SOURCE_RTLSDR && g_app.config.source_file[0] == '\0') {
             fprintf(stderr, "Error: No input source specified. Use -f <file> or -c <config>\n");
             return 1;
+        }
+    }
+
+    /* Auto-configure RTL-SDR sample rate and decimation.
+     * We need an effective processing rate of ~48 kHz for P25.
+     * Capture at 2.4 MHz for wideband spectrum/waterfall display,
+     * decimate by 50 → 48 kHz effective processing rate. */
+    if (g_app.config.source_type == SOURCE_RTLSDR) {
+        if (g_app.config.sample_rate < 225001) {
+            /* SDRTrunk-style wideband capture for spectrum/waterfall display.
+             * 10 samples/symbol for C4FM (4800 baud), 8 sps for DQPSK (6000).
+             * Capture at 2.4 MHz, decimate by 50 → 48 kHz effective. */
+            g_app.config.sample_rate = 48000.0;  /* effective processing rate */
+            g_app.config.decimation  = 50;        /* 2400000 / 50 = 48000 */
+            fprintf(stderr, "RTL-SDR: auto sample_rate=48000 Hz (capture=%d Hz, decimation=%d)\n",
+                    (int)(g_app.config.sample_rate * g_app.config.decimation),
+                    g_app.config.decimation);
         }
     }
 
@@ -688,9 +888,12 @@ int main(int argc, char **argv)
                  g_app.config.verbosity);
     decoder_set_message_callback(&g_app.decoder, on_message, &g_app);
 
-    /* Initialize demodulator (Phase 2 DQPSK - used in both modes) */
+    /* Initialize demodulator (Phase 2 DQPSK - used in both modes)
+     * Use the effective (post-decimation) sample rate so that filters
+     * and symbol timing match what source_read actually delivers. */
+    double eff_rate = g_app.config.sample_rate;  /* already effective */
     demod_init(&g_app.demod,
-               g_app.config.sample_rate,
+               eff_rate,
                g_app.config.symbol_rate,
                g_app.config.symbol_timing_gain,
                g_app.config.pll_bandwidth);

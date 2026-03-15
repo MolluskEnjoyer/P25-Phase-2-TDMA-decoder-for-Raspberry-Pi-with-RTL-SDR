@@ -8,8 +8,11 @@
 #include "p25p2_types.h"
 #include "config.h"
 
-/* Maximum buffer size for sample blocks */
-#define SOURCE_BLOCK_SIZE 4096
+/* Maximum buffer size for sample blocks (raw pre-decimation samples per read) */
+#define SOURCE_BLOCK_SIZE 16384
+
+/* Waterfall raw-sample buffer (pre-decimation IQ for wideband FFT) */
+#define WF_RAW_MAX   4096   /* IQ pairs stored per capture */
 
 /* Source context */
 typedef struct {
@@ -29,6 +32,12 @@ typedef struct {
     /* NCO for frequency offset correction */
     double nco_phase;
     double nco_freq;        /* radians per sample */
+
+    /* Raw pre-decimation IQ for waterfall display */
+    float wf_i[WF_RAW_MAX];
+    float wf_q[WF_RAW_MAX];
+    int   wf_len;           /* number of valid IQ pairs */
+    bool  wf_capture;       /* set true to enable capture */
 } iq_source_t;
 
 /* Open source based on config */

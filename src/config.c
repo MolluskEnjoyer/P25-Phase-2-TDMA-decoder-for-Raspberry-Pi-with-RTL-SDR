@@ -17,7 +17,9 @@ void config_init(p25p2_config_t *cfg)
     cfg->rtlsdr_device_index = 0;
     cfg->frequency = 851000000.0;
     cfg->sample_rate = P25P2_DEFAULT_SRATE;
-    cfg->rtlsdr_gain = 0;
+    cfg->rtlsdr_gain = 496;    /* 49.6 dB manual — R820T max.
+                                  * Auto gain (0) is unreliable for narrowband
+                                  * P25 within a wideband 2.4 MHz capture. */
     cfg->rtlsdr_ppm = 0;
     cfg->channel_freq = 0.0;
 

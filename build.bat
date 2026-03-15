@@ -9,7 +9,7 @@ REM   build.bat clean    - Remove build artifacts
 
 setlocal
 
-set SRC=src\main.c src\config.c src\dsp.c src\c4fm_demod.c src\p25p1_tsbk.c src\p25p2_framer.c src\p25p2_decode.c src\error_correct.c src\trunking.c src\imbe_vocoder.c src\audio_out.c src\radioreference.c src\webserver.c src\source.c src\output.c
+set SRC=src\main.c src\config.c src\dsp.c src\c4fm_demod.c src\p25p1_tsbk.c src\p25p2_framer.c src\p25p2_decode.c src\error_correct.c src\trunking.c src\imbe_vocoder.c src\audio_out.c src\radioreference.c src\webserver.c src\source.c src\output.c src\bluetooth.c src\fft.c
 set TARGET=p25p2_decoder.exe
 
 if "%1"=="clean" (

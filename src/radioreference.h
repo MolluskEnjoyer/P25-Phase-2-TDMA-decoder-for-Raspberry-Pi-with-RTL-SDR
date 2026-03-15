@@ -22,7 +22,7 @@
 #define RR_MAX_SYSTEMS      64
 
 /* API endpoint */
-#define RR_API_URL          "http://api.radioreference.com/soap2/"
+#define RR_API_URL          "https://api.radioreference.com/soap2/"
 #define RR_APP_KEY          "88969092"
 #define RR_API_VERSION      "18"
 
