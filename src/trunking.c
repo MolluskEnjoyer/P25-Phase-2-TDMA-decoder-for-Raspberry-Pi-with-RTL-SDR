@@ -49,6 +49,15 @@ static int find_call_slot(trunk_controller_t *tc, uint16_t group_id)
     return -1;  /* Full */
 }
 
+/* RTL-SDR R820T tuning range (Hz) — reject grants outside this */
+#define RTLSDR_MIN_FREQ  24000000.0
+#define RTLSDR_MAX_FREQ  1766000000.0
+
+static bool freq_in_range(double freq)
+{
+    return freq >= RTLSDR_MIN_FREQ && freq <= RTLSDR_MAX_FREQ;
+}
+
 /* ---- TSBK grant callback ---- */
 
 static void on_grant(const tsbk_grant_t *grant, void *user_data)
@@ -60,6 +69,12 @@ static void on_grant(const tsbk_grant_t *grant, void *user_data)
 
     /* Process first channel grant */
     if (grant->group_id != 0 && grant->freq.frequency > 0.0) {
+        if (!freq_in_range(grant->freq.frequency)) {
+            if (tc->verbosity >= 1)
+                printf("*** GRANT TG %u rejected: %.4f MHz outside tuner range ***\n",
+                       grant->group_id, grant->freq.frequency / 1e6);
+            return;
+        }
         int slot = find_call_slot(tc, grant->group_id);
         if (slot >= 0) {
             active_call_t *call = &tc->calls[slot];

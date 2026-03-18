@@ -808,38 +808,87 @@ static int test_rtlsdr_capture(uint32_t freq, int gain_tenths, int ppm)
 
     /* ---- Summary diagnosis ---- */
     printf("\n  === DIAGNOSIS ===\n");
-    stats_compute(fmo + 100, n_dec - 100, &s);
-    if (s.std < 0.1) {
-        printf("  PROBLEM: FM demod std=%.4f — virtually NO signal.\n", s.std);
-        stats_compute(si, n_iq, &s);
-        if (s.std < 0.01) {
-            printf("  ROOT CAUSE: Raw IQ std=%.4f — RTL-SDR ADC output is flat.\n", s.std);
-            printf("    → PLL may not be locked (check for '[R82XX] PLL not locked!' messages)\n");
-            printf("    → Try a different frequency to test if the tuner works at all\n");
-            printf("    → Check USB power — R820T needs stable 5V, Pi may need powered hub\n");
-        } else if (s.std < 0.05) {
-            printf("  ROOT CAUSE: Raw IQ std=%.4f — signal present but very weak.\n", s.std);
-            printf("    → Gain may be too low, try higher gain or different gain value\n");
-            printf("    → Antenna may not be connected or wrong frequency\n");
-        } else {
-            stats_compute(mag + 50, n_dec - 50, &s);
-            printf("  Raw IQ has signal (std>0.05) but FM demod output is flat.\n");
-            printf("  Post-decimation IQ magnitude: mean=%.4f\n", s.mean);
-            printf("    → Possible frequency offset putting signal outside channel filter\n");
-            printf("    → Try --ppm-sweep to find crystal offset correction\n");
-            printf("    → Try wider channel filter or check decimation aliasing\n");
+
+    /* Primary signal indicator: |IQ| magnitude after channel filter.
+     * This tells us if there's actual signal energy within +/-7 kHz.
+     * P25 C4FM: |IQ| > 0.01.  Noise floor: |IQ| < 0.005. */
+    stats_t mag_s;
+    stats_compute(mag + 50, n_dec - 50, &mag_s);
+
+    stats_t fm_s;
+    stats_compute(fmo + 100, n_dec - 100, &fm_s);
+
+    stats_t iq_raw;
+    stats_compute(si, n_iq, &iq_raw);
+
+    printf("  Key indicators:\n");
+    printf("    Raw IQ std:           %.4f  (>0.01 = ADC active)\n", iq_raw.std);
+    printf("    Chan-filt |IQ| mean:  %.4f  (>0.01 = signal in passband)\n", mag_s.mean);
+    printf("    FM demod std:         %.4f  (1.5-2.5 = P25, >5 = noise)\n", fm_s.std);
+    printf("\n");
+
+    if (mag_s.mean < 0.005) {
+        /* No signal in channel filter passband */
+        printf("  PROBLEM: No signal in +/-7 kHz passband (|IQ|=%.4f).\n", mag_s.mean);
+        if (fm_s.std > 4.0) {
+            printf("  FM demod std=%.1f is NOISE — the discriminator amplifies\n", fm_s.std);
+            printf("  random phase of near-zero IQ samples into large swings.\n");
+            printf("  (Compare with Test 5 noise: FM std ~9.3)\n\n");
         }
-    } else if (s.std < 1.0) {
-        printf("  WARNING: FM demod std=%.4f — weak signal detected.\n", s.std);
-        printf("    → Try increasing gain or improving antenna\n");
-        printf("    → Check PPM correction (try --ppm-sweep)\n");
+        if (iq_raw.std < 0.01) {
+            printf("  ROOT CAUSE: Raw IQ std=%.4f — RTL-SDR ADC output is flat.\n", iq_raw.std);
+            printf("    -> PLL may not be locked. Try a different frequency.\n");
+            printf("    -> Check USB power (R820T needs stable 5V).\n");
+        } else {
+            printf("  ROOT CAUSE: Broadband noise (raw IQ std=%.4f) but nothing\n", iq_raw.std);
+            printf("  narrowband within +/-7 kHz of center frequency.\n\n");
+            printf("  This means: NO P25 SIGNAL at this frequency.\n\n");
+            printf("  Possible causes:\n");
+            printf("    1. WRONG FREQUENCY — %.6f MHz may not be an active P25\n",
+                   (double)freq / 1e6);
+            printf("       control channel. Verify on RadioReference.com.\n");
+            printf("    2. TOO FAR FROM TOWER — signal below noise floor.\n");
+            printf("    3. FREQUENCY OFFSET — crystal PPM error shifting signal\n");
+            printf("       outside the 7 kHz channel filter. Try --ppm-sweep.\n\n");
+            printf("  NEXT STEPS:\n");
+            printf("    1. Verify the P25 frequency on RadioReference.com\n");
+            printf("    2. Run: ./test_signal --rtlsdr %u --ppm-sweep\n", freq);
+            printf("    3. Run: ./test_signal --rtlsdr %u --gain-sweep\n", freq);
+            printf("    4. Try a known active P25 control channel frequency\n");
+            printf("    5. Test with a closer/known P25 system if possible\n");
+        }
+    } else if (fm_s.std < 0.1) {
+        printf("  PROBLEM: Strong carrier but no modulation (FM std=%.4f).\n", fm_s.std);
+        printf("  |IQ| magnitude=%.4f confirms a signal is present.\n", mag_s.mean);
+        printf("    -> This is an UNMODULATED CARRIER, not P25 C4FM.\n");
+        printf("    -> Likely a different radio service or intermod product.\n");
+        printf("    -> Try a different P25 frequency.\n");
+    } else if (fm_s.std >= 0.1 && fm_s.std < 1.0) {
+        printf("  WARNING: Weak signal detected (FM std=%.4f, |IQ|=%.4f).\n",
+               fm_s.std, mag_s.mean);
+        printf("    -> Try increasing gain or improving antenna.\n");
+        printf("    -> Check PPM correction (try --ppm-sweep).\n");
+    } else if (fm_s.std >= 1.0 && fm_s.std <= 4.0) {
+        printf("  GOOD: FM demod std=%.4f with |IQ|=%.4f — P25 signal detected!\n",
+               fm_s.std, mag_s.mean);
+        if (fm_s.std < 1.5) {
+            printf("  Signal is on the weak side. Try higher gain or better antenna.\n");
+        }
+        int balanced = (hist[0] > total/8 && hist[1] > total/8 &&
+                        hist[2] > total/8 && hist[3] > total/8);
+        if (balanced) {
+            printf("  Dibit distribution looks balanced. Sync detection should work.\n");
+        } else if (hist[1] == 0 && hist[3] == 0) {
+            printf("  BUT: No +3/-3 dibits — possible scaling or timing issue.\n");
+        } else {
+            printf("  Dibit distribution slightly uneven but may still sync.\n");
+        }
     } else {
-        printf("  GOOD: FM demod std=%.4f — signal looks viable for P25.\n", s.std);
-        if (hist[1] == 0 && hist[3] == 0) {
-            printf("  BUT: No +3/-3 dibits detected. Symbol timing or scaling issue.\n");
-        } else {
-            printf("  Dibit distribution looks reasonable. Sync detection should work.\n");
-        }
+        /* FM std > 4.0 but |IQ| >= 0.005 — unusual, maybe wideband signal */
+        printf("  UNUSUAL: FM demod std=%.4f with |IQ|=%.4f.\n", fm_s.std, mag_s.mean);
+        printf("  High FM deviation suggests wideband signal (not P25 C4FM).\n");
+        printf("    -> May be FM broadcast, pager, or other wideband service.\n");
+        printf("    -> P25 C4FM should produce FM std ~1.5-2.5.\n");
     }
 
     free(raw); free(si); free(sq); free(di); free(dq);
@@ -861,7 +910,8 @@ static void test_gain_sweep(uint32_t freq, int ppm)
     rtlsdr_get_tuner_gains(dev, gains);
 
     printf("  %-8s  %-10s  %-10s  %-12s  %-10s  %s\n",
-           "Gain", "IQ std", "IQ |mag|", "FM std", "FM range", "Dibits");
+           "Gain", "IQ std", "CF |IQ|", "FM std", "FM range", "Dibits");
+    printf("  (CF |IQ| = post-channel-filter magnitude, >0.01 = signal present)\n\n");
 
     /* Capture at each gain — use small 128KB reads */
     int buf_bytes = 131072;  /* 128 KB = ~27ms at 2.4 MHz */
@@ -894,7 +944,7 @@ static void test_gain_sweep(uint32_t freq, int ppm)
         }
         n_dec = out;
 
-        /* IQ stats */
+        /* IQ stats — compute |IQ| AFTER channel filter for signal detection */
         stats_t iq_s;
         float *iq_mag = calloc(n_dec, sizeof(float));
         for (int i = 0; i < n_dec; i++)
@@ -908,11 +958,16 @@ static void test_gain_sweep(uint32_t freq, int ppm)
         fir_t lpf; fir_init(&lpf, SYMBOL_RATE, SAMPLE_RATE, FIR_TAPS);
 
         float *fmo = calloc(n_dec, sizeof(float));
+        float *cf_mag = calloc(n_dec, sizeof(float));
         for (int i = 0; i < n_dec; i++) {
             float fi, fq;
             chan_filter(&cf, di[i], dq[i], &fi, &fq);
+            cf_mag[i] = sqrtf(fi*fi + fq*fq);
             fmo[i] = fir_process(&lpf, fm_demod(&fm, fi, fq) * fmscale);
         }
+
+        stats_t cf_s;
+        stats_compute(cf_mag + 50, n_dec - 50, &cf_s);
 
         stats_t fm_s;
         stats_compute(fmo + 200, n_dec - 200, &fm_s);
@@ -923,14 +978,23 @@ static void test_gain_sweep(uint32_t freq, int ppm)
             hist[slice4(fmo[i])]++; total++;
         }
 
+        /* Assessment: P25 signal has |IQ|>0.01 after chan filter AND FM std 1.0-4.0 */
+        const char *mark = "";
+        if (cf_s.mean > 0.01 && fm_s.std >= 1.0 && fm_s.std <= 4.0)
+            mark = " <-- P25 SIGNAL";
+        else if (cf_s.mean > 0.01 && fm_s.std < 1.0)
+            mark = " <-- carrier";
+        else if (cf_s.mean < 0.005)
+            mark = " (noise)";
+
         printf("  %4.1f dB   IQ=%.4f  |IQ|=%.4f  FM_std=%.4f  [%+.1f,%+.1f]  [%d,%d,%d,%d]%s\n",
                gains[gi] / 10.0,
-               iq_s.std, iq_s.mean,
+               iq_s.std, cf_s.mean,
                fm_s.std, fm_s.min, fm_s.max,
                hist[0], hist[1], hist[2], hist[3],
-               (fm_s.std > 1.5) ? " <-- GOOD" : "");
+               mark);
 
-        free(di); free(dq); free(iq_mag); free(fmo);
+        free(di); free(dq); free(iq_mag); free(cf_mag); free(fmo);
     }
 
     free(gains); free(raw);
@@ -944,11 +1008,15 @@ static void test_ppm_sweep(uint32_t freq, int gain_tenths)
     rtlsdr_dev_t *dev = open_rtlsdr_robust(freq, gain_tenths, 0);
     if (!dev) { printf("ERROR: Cannot open RTL-SDR device\n"); return; }
 
-    printf("  %-6s  %-10s  %-10s  %-12s  %s\n",
-           "PPM", "IQ |mag|", "FM std", "FM range", "Assessment");
+    printf("  %-6s  %-10s  %-10s  %-12s  %-12s  %s\n",
+           "PPM", "Raw |IQ|", "CF |IQ|", "FM std", "FM range", "Assessment");
+    printf("  (Raw |IQ| = pre-filter, CF |IQ| = post-channel-filter)\n\n");
 
     int buf_bytes = 131072;  /* 128 KB */
     uint8_t *raw = malloc(buf_bytes);
+
+    float best_cf = 0;
+    int best_ppm = 0;
 
     /* Test PPM from -80 to +80 in steps of 10 */
     for (int ppm = -80; ppm <= 80; ppm += 10) {
@@ -976,35 +1044,60 @@ static void test_ppm_sweep(uint32_t freq, int gain_tenths)
         }
         n_dec = out;
 
-        /* IQ magnitude */
+        /* Pre-filter IQ magnitude */
         float mag_sum = 0;
         for (int i = 50; i < n_dec; i++)
             mag_sum += sqrtf(di[i]*di[i] + dq[i]*dq[i]);
-        float mag_mean = mag_sum / (n_dec - 50);
+        float raw_mag = mag_sum / (n_dec - 50);
 
-        /* FM demod */
+        /* Channel filter + FM demod, tracking post-filter |IQ| */
         chan_fir_t cf; chan_init(&cf, 7000.0, SAMPLE_RATE);
         fmdemod_t fm = {0};
         float fmscale = (float)(SAMPLE_RATE / (2.0 * M_PI * 600.0));
         fir_t lpf; fir_init(&lpf, SYMBOL_RATE, SAMPLE_RATE, FIR_TAPS);
         float *fmo = calloc(n_dec, sizeof(float));
+        float cf_mag_sum = 0;
+        int cf_count = 0;
         for (int i = 0; i < n_dec; i++) {
             float fi, fq;
             chan_filter(&cf, di[i], dq[i], &fi, &fq);
+            if (i >= 50) {
+                cf_mag_sum += sqrtf(fi*fi + fq*fq);
+                cf_count++;
+            }
             fmo[i] = fir_process(&lpf, fm_demod(&fm, fi, fq) * fmscale);
         }
+        float cf_mag = cf_count > 0 ? cf_mag_sum / cf_count : 0;
+
         stats_t fm_s;
         stats_compute(fmo + 200, n_dec - 200, &fm_s);
 
+        /* Assessment based on post-channel-filter |IQ| and FM std */
         const char *note = "";
-        if (fm_s.std > 2.0) note = "<-- STRONG SIGNAL";
-        else if (fm_s.std > 1.0) note = "<-- possible signal";
+        if (cf_mag > 0.01 && fm_s.std >= 1.0 && fm_s.std <= 4.0)
+            note = "<-- P25 SIGNAL";
+        else if (cf_mag > 0.01 && fm_s.std < 1.0)
+            note = "<-- carrier (no modulation)";
+        else if (cf_mag > 0.005)
+            note = "<-- weak/partial signal";
+        else
+            note = "(noise)";
 
-        printf("  %+4d    |IQ|=%.4f  FM_std=%.4f  [%+6.2f,%+6.2f]  %s\n",
-               ppm, mag_mean, fm_s.std, fm_s.min, fm_s.max, note);
+        if (cf_mag > best_cf) { best_cf = cf_mag; best_ppm = ppm; }
+
+        printf("  %+4d    Raw=%.4f  CF=%.4f  FM_std=%.4f  [%+6.2f,%+6.2f]  %s\n",
+               ppm, raw_mag, cf_mag, fm_s.std, fm_s.min, fm_s.max, note);
 
         free(di); free(dq); free(fmo);
     }
+
+    printf("\n  Best PPM: %+d (CF |IQ| = %.4f)\n", best_ppm, best_cf);
+    if (best_cf > 0.01)
+        printf("  RECOMMENDATION: Set ppm = %d in p25p2.conf\n", best_ppm);
+    else if (best_cf > 0.005)
+        printf("  Weak signal detected at PPM=%+d. Try finer sweep around that value.\n", best_ppm);
+    else
+        printf("  No signal found at any PPM. Verify the frequency is correct.\n");
 
     free(raw);
     rtlsdr_close(dev);

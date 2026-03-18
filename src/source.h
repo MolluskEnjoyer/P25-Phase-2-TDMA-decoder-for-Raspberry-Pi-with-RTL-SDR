@@ -23,11 +23,18 @@ typedef struct {
     bool is_open;
     bool eof;
 
-    /* Decimation state */
+    /* Decimation state (CIC-3 filter for proper anti-alias filtering).
+     * A 3rd-order CIC gives ~40 dB stopband rejection vs ~13 dB for
+     * the simple boxcar average, preventing wideband noise aliasing
+     * that overwhelms the P25 signal. */
     int decimation;
     int decim_counter;
-    float decim_i_accum;
-    float decim_q_accum;
+    /* CIC-3 integrator accumulators (I and Q channels) */
+    double cic_int_i[3];
+    double cic_int_q[3];
+    /* CIC-3 comb previous values (I and Q channels) */
+    double cic_comb_prev_i[3];
+    double cic_comb_prev_q[3];
 
     /* NCO for frequency offset correction */
     double nco_phase;

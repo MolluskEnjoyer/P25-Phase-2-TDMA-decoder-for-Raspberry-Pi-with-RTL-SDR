@@ -142,6 +142,8 @@ static void on_control_dibit(dibit_t dibit, void *user_data)
 {
     app_ctx_t *app = (app_ctx_t *)user_data;
     app->total_dibits++;
+    /* Pass analog symbol value for soft sync detection */
+    app->trunk.tsbk.pending_soft = app->c4fm.last_sym_value;
     trunk_feed_control_dibit(&app->trunk, dibit);
 }
 
@@ -577,11 +579,12 @@ static int run_trunking(app_ctx_t *app)
 
         /* Emit trunking diagnostic every ~10 seconds */
         if (now - last_diag_time >= 10.0) {
-            printf("DIAG:TRUNK state=%d synced=%d inv=%d tsbks=%d grants=%d followed=%d bands=",
+            printf("DIAG:TRUNK state=%d synced=%d inv=%d tsbks=%d crc_fail=%d grants=%d followed=%d bands=",
                    (int)state,
                    app->trunk.tsbk.synced ? 1 : 0,
                    app->trunk.tsbk.polarity_inverted ? 1 : 0,
-                   0 /* placeholder */,
+                   app->trunk.tsbk.tsbk_count,
+                   app->trunk.tsbk.crc_fail_count,
                    app->trunk.total_grants,
                    app->trunk.total_followed);
             for (int bi = 0; bi < MAX_FREQ_BANDS; bi++) {
@@ -637,6 +640,10 @@ static int init_trunking(app_ctx_t *app)
 {
     /* Initialize trunking controller */
     trunk_init(&app->trunk, app->config.control_freq, app->config.verbosity);
+
+    /* Set expected NAC for Chase decoder NAC-guided filtering */
+    if (app->config.scramble.nac != 0)
+        tsbk_set_expected_nac(&app->trunk.tsbk, (uint16_t)app->config.scramble.nac);
 
     /* Add talkgroups to follow */
     if (app->config.follow_all_talkgroups) {
@@ -834,14 +841,26 @@ int main(int argc, char **argv)
     /* Auto-configure RTL-SDR sample rate and decimation.
      * We need an effective processing rate of ~48 kHz for P25.
      * Capture at 2.4 MHz for wideband spectrum/waterfall display,
-     * decimate by 50 → 48 kHz effective processing rate. */
+     * decimate by 50 → 48 kHz effective processing rate.
+     *
+     * sample_rate in config is the EFFECTIVE (post-decimation) processing rate.
+     * But users often put the RTL-SDR capture rate (e.g., 2400000) instead.
+     * Detect this and auto-compute decimation. */
     if (g_app.config.source_type == SOURCE_RTLSDR) {
-        if (g_app.config.sample_rate < 225001) {
-            /* SDRTrunk-style wideband capture for spectrum/waterfall display.
-             * 10 samples/symbol for C4FM (4800 baud), 8 sps for DQPSK (6000).
-             * Capture at 2.4 MHz, decimate by 50 → 48 kHz effective. */
-            g_app.config.sample_rate = 48000.0;  /* effective processing rate */
-            g_app.config.decimation  = 50;        /* 2400000 / 50 = 48000 */
+        if (g_app.config.sample_rate >= 225001) {
+            /* sample_rate looks like an RTL-SDR capture rate, not a processing rate.
+             * Auto-compute decimation to get ~48 kHz effective rate. */
+            double capture_rate = g_app.config.sample_rate;
+            int decim = (int)(capture_rate / 48000.0 + 0.5);
+            if (decim < 1) decim = 1;
+            g_app.config.decimation = decim;
+            g_app.config.sample_rate = capture_rate / decim;
+            fprintf(stderr, "RTL-SDR: capture_rate=%.0f Hz → decimation=%d → effective=%.0f Hz\n",
+                    capture_rate, decim, g_app.config.sample_rate);
+        } else if (g_app.config.decimation <= 1) {
+            /* Low sample_rate with no decimation — apply default 48 kHz / 50 */
+            g_app.config.sample_rate = 48000.0;
+            g_app.config.decimation  = 50;
             fprintf(stderr, "RTL-SDR: auto sample_rate=48000 Hz (capture=%d Hz, decimation=%d)\n",
                     (int)(g_app.config.sample_rate * g_app.config.decimation),
                     g_app.config.decimation);

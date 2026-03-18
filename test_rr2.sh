@@ -5,7 +5,7 @@ BASE="http://localhost:9090"
 echo "=== Step 1: Login ==="
 LOGIN=$(curl -s -X POST "$BASE/api/rr/login" \
   -H "Content-Type: application/json" \
-  -d '{"username":"bogdog","password":"TemP@ss44"}')
+  -d "{\"username\":\"${RR_USER:-your_username}\",\"password\":\"${RR_PASS:-your_password}\"}")
 echo "Login response: $LOGIN"
 
 echo ""

@@ -26,8 +26,10 @@
 #define C4FM_LEVEL_M1   (-1.0f)   /* -600 Hz  → dibit 10 */
 #define C4FM_LEVEL_M3   (-3.0f)   /* -1800 Hz → dibit 11 */
 
-/* FIR filter for C4FM */
-#define C4FM_FIR_TAPS   51
+/* FIR filter for C4FM (Root Raised Cosine matched filter)
+ * 16-symbol span × 10 samples/symbol + 1 = 161 taps.
+ * This is the RRC matched filter for P25 C4FM pulse shaping (α=0.2). */
+#define C4FM_FIR_TAPS   161
 
 /* Pre-FM-demod IQ channel filter.
  * Narrows the 48 kHz IF bandwidth to ~7 kHz BEFORE the FM discriminator.
@@ -44,7 +46,7 @@ typedef struct {
     int chan_head;
     int chan_ntaps;
 
-    /* Post-FM-demod filter state */
+    /* Post-FM-demod RRC matched filter state */
     float fir_taps[C4FM_FIR_TAPS];
     float fir_hist[C4FM_FIR_TAPS];
     int fir_head;
@@ -72,6 +74,16 @@ typedef struct {
      * tracking the C4FM modulation at 4800 baud. */
     float dc_est;
     float dc_alpha;
+
+    /* Adaptive slicer: tracks E[x|x>0] and E[x|x<0] (conditional means)
+     * to set slicer boundaries at the midpoint between inner and outer
+     * symbol levels.  For C4FM {-3,-1,+1,+3} at amplitude A:
+     * upper_level → +2A, lower_level → -2A. */
+    float upper_level;
+    float lower_level;
+
+    /* Last symbol analog value — used by soft sync detector downstream */
+    float last_sym_value;
 
     /* Diagnostic statistics (reset every diag_interval symbols) */
     int diag_counter;

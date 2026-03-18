@@ -283,83 +283,232 @@ int hamming_15_11_decode(uint16_t codeword)
     return -1;  /* Uncorrectable */
 }
 
-/* ===== Trellis (1/2 rate) ===== */
+/* ===== Trellis 1/2 rate (P25 TCM) ===== */
 
-/* Simplified Viterbi decoder for 1/2 rate convolutional code
- * Constraint length K=5, generators G0=0x19, G1=0x1B (P25 standard) */
+/* P25 Trellis Coded Modulation Viterbi decoder (TIA-102.BAAA Table 7-2)
+ * 4 states, 2-bit input, 4-bit output per symbol step.
+ * Input: 196 deinterleaved bits = 49 four-bit symbols (48 data + 1 flush).
+ * Output: 96 decoded bits (48 decoded dibits). */
 
-#define TRELLIS_STATES  16
-#define TRELLIS_MAX_LEN 256
+#define TCM_STATES  4
+#define TCM_INPUTS  4
+#define TCM_MAX_SYM 49
+
+/* Constellation output for [prev_state][input_value] */
+static const uint8_t tcm_transition[TCM_STATES][TCM_INPUTS] = {
+    { 2, 12,  1, 15},  /* state 0 */
+    {14,  0, 13,  3},  /* state 1 */
+    { 9,  7, 10,  4},  /* state 2 */
+    { 5, 11,  6,  8}   /* state 3 */
+};
+
+static int hamming4(uint8_t a, uint8_t b)
+{
+    uint8_t x = (a ^ b) & 0x0F;
+    int c = 0;
+    while (x) { c += x & 1; x >>= 1; }
+    return c;
+}
 
 int trellis_half_decode(const uint8_t *input, int input_bits,
                         uint8_t *output, int *output_bits)
 {
-    if (input_bits < 2 || input_bits > TRELLIS_MAX_LEN * 2) {
+    if (input_bits != 196) {
         *output_bits = 0;
         return -1;
     }
 
-    int n_symbols = input_bits / 2;
-    *output_bits = n_symbols;
+    int n_symbols = 49;           /* 196 / 4 */
+    int n_data    = 48;           /* data symbols (last is flush) */
+    *output_bits  = n_data * 2;   /* 96 decoded bits */
 
-    /* Path metrics */
-    int pm[TRELLIS_STATES];
-    int pm_new[TRELLIS_STATES];
-    uint8_t path[TRELLIS_MAX_LEN][TRELLIS_STATES];
+    /* Extract 4-bit received symbols from bit array */
+    uint8_t rx[TCM_MAX_SYM];
+    for (int i = 0; i < n_symbols; i++)
+        rx[i] = ((input[i*4] & 1) << 3) | ((input[i*4+1] & 1) << 2) |
+                ((input[i*4+2] & 1) << 1) |  (input[i*4+3] & 1);
 
-    for (int i = 0; i < TRELLIS_STATES; i++)
-        pm[i] = (i == 0) ? 0 : 1000000;
+    /* Viterbi path metrics and history */
+    int pm[TCM_STATES], pm_new[TCM_STATES];
+    uint8_t prev_state[TCM_MAX_SYM][TCM_STATES];
+    uint8_t prev_input[TCM_MAX_SYM][TCM_STATES];
 
-    uint8_t G0 = 0x19;  /* Generator polynomial 1 */
-    uint8_t G1 = 0x1B;  /* Generator polynomial 2 */
+    for (int s = 0; s < TCM_STATES; s++)
+        pm[s] = (s == 0) ? 0 : 1000000;
 
     for (int t = 0; t < n_symbols; t++) {
-        uint8_t rx0 = input[t * 2] & 1;
-        uint8_t rx1 = input[t * 2 + 1] & 1;
-
-        for (int s = 0; s < TRELLIS_STATES; s++)
+        for (int s = 0; s < TCM_STATES; s++)
             pm_new[s] = 1000000;
 
-        for (int s = 0; s < TRELLIS_STATES; s++) {
-            for (int bit = 0; bit < 2; bit++) {
-                int next_state = ((s << 1) | bit) & (TRELLIS_STATES - 1);
-                uint8_t reg = ((s << 1) | bit) & 0x1F;
+        /* Last symbol is flush: only input 0 is allowed */
+        int max_inp = (t == n_symbols - 1) ? 1 : TCM_INPUTS;
 
-                /* Compute expected output */
-                int out0 = 0, out1 = 0;
-                uint8_t tmp;
-                tmp = reg & G0; while (tmp) { out0 ^= tmp & 1; tmp >>= 1; }
-                tmp = reg & G1; while (tmp) { out1 ^= tmp & 1; tmp >>= 1; }
-
-                int branch_metric = (out0 ^ rx0) + (out1 ^ rx1);
-                int total = pm[s] + branch_metric;
-
-                if (total < pm_new[next_state]) {
-                    pm_new[next_state] = total;
-                    path[t][next_state] = s;
+        for (int s = 0; s < TCM_STATES; s++) {
+            if (pm[s] >= 1000000) continue;
+            for (int inp = 0; inp < max_inp; inp++) {
+                int ns = inp;  /* next state = input value (TCM convention) */
+                uint8_t expected = tcm_transition[s][inp];
+                int bm = hamming4(expected, rx[t]);
+                int total = pm[s] + bm;
+                if (total < pm_new[ns]) {
+                    pm_new[ns] = total;
+                    prev_state[t][ns] = (uint8_t)s;
+                    prev_input[t][ns] = (uint8_t)inp;
                 }
             }
         }
-
         memcpy(pm, pm_new, sizeof(pm));
     }
 
-    /* Traceback from best final state */
-    int best_state = 0;
-    for (int s = 1; s < TRELLIS_STATES; s++) {
-        if (pm[s] < pm[best_state])
-            best_state = s;
-    }
-
-    /* Traceback */
-    uint8_t decoded[TRELLIS_MAX_LEN];
-    int state = best_state;
+    /* Traceback from state 0 (flush forces final state to 0) */
+    int state = 0;
+    uint8_t decoded_inp[TCM_MAX_SYM];
     for (int t = n_symbols - 1; t >= 0; t--) {
-        int prev_state = path[t][state];
-        decoded[t] = state & 1;
-        state = prev_state;
+        decoded_inp[t] = prev_input[t][state];
+        state = prev_state[t][state];
     }
 
-    memcpy(output, decoded, n_symbols);
-    return pm[best_state];  /* Return total metric (0 = no errors) */
+    /* Convert decoded 2-bit inputs to output bit array (skip flush) */
+    for (int t = 0; t < n_data; t++) {
+        output[t * 2]     = (decoded_inp[t] >> 1) & 1;
+        output[t * 2 + 1] =  decoded_inp[t] & 1;
+    }
+
+    return pm[0];  /* Total Hamming distance (0 = perfect) */
+}
+
+/* ---- BCH(63,16,23) for P25 NID ----
+ * Ported from OP25 bch.cc (Copyright 2010, KA1RBI)
+ * Decodes the 63-bit BCH codeword in-place. cw[] uses LSB-first convention
+ * (cw[0] = last transmitted bit before parity, cw[62] = first transmitted bit).
+ * Returns number of corrected errors, or negative on failure. */
+
+static const int bchGFexp[64] = {
+    1, 2, 4, 8, 16, 32, 3, 6, 12, 24, 48, 35, 5, 10, 20, 40,
+    19, 38, 15, 30, 60, 59, 53, 41, 17, 34, 7, 14, 28, 56, 51, 37,
+    9, 18, 36, 11, 22, 44, 27, 54, 47, 29, 58, 55, 45, 25, 50, 39,
+    13, 26, 52, 43, 21, 42, 23, 46, 31, 62, 63, 61, 57, 49, 33, 0
+};
+
+static const int bchGFlog[64] = {
+    -1, 0, 1, 6, 2, 12, 7, 26, 3, 32, 13, 35, 8, 48, 27, 18,
+    4, 24, 33, 16, 14, 52, 36, 54, 9, 45, 49, 38, 28, 41, 19, 56,
+    5, 62, 25, 11, 34, 31, 17, 47, 15, 23, 53, 51, 37, 44, 55, 40,
+    10, 61, 46, 30, 50, 22, 39, 43, 29, 60, 42, 21, 20, 59, 57, 58
+};
+
+int bch_64_16_decode(uint8_t cw[64])
+{
+    int elp[24][22], S[23];
+    int D[23], L[24], uLu[24];
+    int root[11], locn[11], reg[12];
+    int i, j, U, q, count;
+    int SynError = 0, CantDecode = 0;
+
+    for (i = 1; i <= 22; i++) {
+        S[i] = 0;
+        for (j = 0; j <= 62; j++) {
+            if (cw[j])
+                S[i] = S[i] ^ bchGFexp[(i * j) % 63];
+        }
+        if (S[i])
+            SynError = 1;
+        S[i] = bchGFlog[S[i]];
+    }
+
+    if (SynError) {
+        L[0] = 0; uLu[0] = -1; D[0] = 0;    elp[0][0] = 0;
+        L[1] = 0; uLu[1] = 0;  D[1] = S[1]; elp[1][0] = 1;
+        for (i = 1; i <= 21; i++) {
+            elp[0][i] = -1;
+            elp[1][i] = 0;
+        }
+        U = 0;
+
+        do {
+            U = U + 1;
+            if (D[U] == -1) {
+                L[U + 1] = L[U];
+                for (i = 0; i <= L[U]; i++) {
+                    elp[U + 1][i] = elp[U][i];
+                    elp[U][i] = bchGFlog[elp[U][i]];
+                }
+            } else {
+                q = U - 1;
+                while ((D[q] == -1) && (q > 0))
+                    q = q - 1;
+                if (q > 0) {
+                    j = q;
+                    do {
+                        j = j - 1;
+                        if ((D[j] != -1) && (uLu[q] < uLu[j]))
+                            q = j;
+                    } while (j > 0);
+                }
+                if (L[U] > L[q] + U - q)
+                    L[U + 1] = L[U];
+                else
+                    L[U + 1] = L[q] + U - q;
+
+                for (i = 0; i <= 21; i++)
+                    elp[U + 1][i] = 0;
+                for (i = 0; i <= L[q]; i++) {
+                    if (elp[q][i] != -1)
+                        elp[U + 1][i + U - q] = bchGFexp[(D[U] + 63 - D[q] + elp[q][i]) % 63];
+                }
+                for (i = 0; i <= L[U]; i++) {
+                    elp[U + 1][i] = elp[U + 1][i] ^ elp[U][i];
+                    elp[U][i] = bchGFlog[elp[U][i]];
+                }
+            }
+            uLu[U + 1] = U - L[U + 1];
+
+            if (U < 22) {
+                if (S[U + 1] != -1)
+                    D[U + 1] = bchGFexp[S[U + 1]];
+                else
+                    D[U + 1] = 0;
+                for (i = 1; i <= L[U + 1]; i++) {
+                    if ((S[U + 1 - i] != -1) && (elp[U + 1][i] != 0))
+                        D[U + 1] = D[U + 1] ^ bchGFexp[(S[U + 1 - i] + bchGFlog[elp[U + 1][i]]) % 63];
+                }
+                D[U + 1] = bchGFlog[D[U + 1]];
+            }
+        } while ((U < 22) && (L[U + 1] <= 11));
+
+        U = U + 1;
+        if (L[U] <= 11) {
+            for (i = 0; i <= L[U]; i++)
+                elp[U][i] = bchGFlog[elp[U][i]];
+
+            /* Chien search: find roots of error location polynomial */
+            for (i = 1; i <= L[U]; i++)
+                reg[i] = elp[U][i];
+            count = 0;
+            for (i = 1; i <= 63; i++) {
+                q = 1;
+                for (j = 1; j <= L[U]; j++) {
+                    if (reg[j] != -1) {
+                        reg[j] = (reg[j] + j) % 63;
+                        q = q ^ bchGFexp[reg[j]];
+                    }
+                }
+                if (q == 0) {
+                    root[count] = i;
+                    locn[count] = 63 - i;
+                    count = count + 1;
+                }
+            }
+            if (count == L[U]) {
+                for (i = 0; i <= L[U] - 1; i++)
+                    cw[locn[i]] = cw[locn[i]] ^ 1;
+                CantDecode = count;
+            } else {
+                CantDecode = -1;
+            }
+        } else {
+            CantDecode = -2;
+        }
+    }
+    return CantDecode;
 }

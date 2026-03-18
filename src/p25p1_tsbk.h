@@ -125,6 +125,27 @@ typedef struct {
     p25p1_duid_t current_duid;
     uint16_t current_nac;
 
+    /* Soft sync detection: ring buffer of last 24 analog symbol values.
+     * Used for correlation-based sync detection which is ~20 dB better
+     * than hard-decision Hamming distance matching. */
+    float soft_buf[24];
+    int soft_idx;
+    float pending_soft;          /* set by caller before tsbk_feed_dibit */
+
+    /* NID soft values: analog symbol values for the 33 NID-region symbols
+     * (32 data + 1 status). Used by the Chase decoder to identify the
+     * least-reliable bits and try alternative hard decisions. */
+    float nid_soft[33];
+
+    /* Soft analog values for the full frame (all dibits).
+     * Used by soft-decision Viterbi trellis decoder for ~3 dB coding gain. */
+    float frame_soft[1500];
+
+    /* Expected NAC from config for Chase decoder NAC-guided filtering.
+     * 0xFFFF = wildcard (accept any NAC). Otherwise Chase only accepts
+     * BCH solutions whose NAC matches this value. */
+    uint16_t expected_nac;
+
     /* TSDU accumulation (TSBK blocks within TSDU) */
     uint8_t tsbk_bits[96];       /* 96 payload bits per TSBK */
 
@@ -134,10 +155,15 @@ typedef struct {
     void *callback_data;
 
     int verbosity;
+    int tsbk_count;       /* total TSBKs successfully decoded (CRC pass) */
+    int crc_fail_count;   /* total TSBK CRC failures (corrupted frames) */
 } tsbk_decoder_t;
 
 /* Initialize TSBK decoder */
 void tsbk_init(tsbk_decoder_t *dec, int verbosity);
+
+/* Set expected NAC for Chase decoder NAC-guided filtering */
+void tsbk_set_expected_nac(tsbk_decoder_t *dec, uint16_t nac);
 
 /* Feed a dibit from C4FM demodulator */
 void tsbk_feed_dibit(tsbk_decoder_t *dec, dibit_t dibit);

@@ -53,4 +53,10 @@ int hamming_15_11_decode(uint16_t codeword);
 int trellis_half_decode(const uint8_t *input, int input_bits,
                         uint8_t *output, int *output_bits);
 
+/* ---- BCH(63,16,23) for P25 NID ---- */
+
+/* Decode 63-bit BCH codeword in-place (bit vector, LSB-first convention from OP25).
+ * Returns number of corrected errors, or negative on failure. */
+int bch_64_16_decode(uint8_t cw[64]);
+
 #endif /* ERROR_CORRECT_H */

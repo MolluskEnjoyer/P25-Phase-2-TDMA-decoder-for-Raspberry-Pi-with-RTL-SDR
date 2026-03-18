@@ -170,20 +170,9 @@ static int source_open_rtlsdr(iq_source_t *src, const p25p2_config_t *cfg)
     r = rtlsdr_set_sample_rate(dev, srate);
     if (r < 0) diag_log("SDR", "WARN: rtlsdr_set_sample_rate(%u) returned %d", srate, r);
     else        diag_log("SDR", "OK: sample_rate=%u Hz", srate);
+    usleep(100000);  /* 100ms settle after sample rate change */
 
-    /* Set frequency — retry if PLL doesn't lock (common on R820T cold start) */
-    for (int freq_try = 0; freq_try < 3; freq_try++) {
-        r = rtlsdr_set_center_freq(dev, (uint32_t)cfg->frequency);
-        if (r == 0) {
-            diag_log("SDR", "OK: center_freq=%u Hz", (uint32_t)cfg->frequency);
-            break;
-        }
-        diag_log("SDR", "WARN: rtlsdr_set_center_freq(%u) attempt %d failed (rc=%d), retrying...",
-                 (uint32_t)cfg->frequency, freq_try + 1, r);
-        usleep(200000);  /* 200ms between retries */
-    }
-
-    /* Set gain.
+    /* Set gain BEFORE frequency — helps PLL lock on R820T.
      * For P25 at 850 MHz, manual gain at 40-50 dB is essential.
      * Auto gain (R820T AGC) is designed for 8 MHz DVB-T signals
      * and dramatically undercuts gain for narrowband 12.5 kHz P25
@@ -200,9 +189,29 @@ static int source_open_rtlsdr(iq_source_t *src, const p25p2_config_t *cfg)
                  cfg->rtlsdr_gain, actual_gain);
     }
 
-    /* PPM correction */
-    if (cfg->rtlsdr_ppm != 0)
+    /* PPM correction BEFORE frequency — the correction adjusts PLL dividers
+     * so must be applied before set_center_freq for accurate tuning. */
+    if (cfg->rtlsdr_ppm != 0) {
         rtlsdr_set_freq_correction(dev, cfg->rtlsdr_ppm);
+        diag_log("SDR", "OK: PPM correction=%d", cfg->rtlsdr_ppm);
+    }
+
+    /* Set frequency — retry if PLL doesn't lock (common on R820T cold start) */
+    for (int freq_try = 0; freq_try < 5; freq_try++) {
+        r = rtlsdr_set_center_freq(dev, (uint32_t)cfg->frequency);
+        if (r == 0) {
+            diag_log("SDR", "OK: center_freq=%u Hz (attempt %d)", (uint32_t)cfg->frequency, freq_try + 1);
+            break;
+        }
+        diag_log("SDR", "WARN: rtlsdr_set_center_freq(%u) attempt %d failed (rc=%d), retrying...",
+                 (uint32_t)cfg->frequency, freq_try + 1, r);
+        if (freq_try < 4) {
+            /* Jiggle VCO to help PLL lock */
+            rtlsdr_set_center_freq(dev, (uint32_t)cfg->frequency + 100000);
+            usleep(100000);
+        }
+        usleep(200000);  /* 200ms between retries */
+    }
 
     /* Reset buffer and let the PLL settle */
     rtlsdr_reset_buffer(dev);
@@ -293,20 +302,55 @@ static int source_read_rtlsdr(iq_source_t *src, float *i_buf, float *q_buf, int 
             if (src->nco_phase < -M_PI) src->nco_phase += 2.0 * M_PI;
         }
 
-        /* Decimation (simple averaging) */
+        /* Decimation with CIC-3 anti-alias filter.
+         * 3 cascaded integrators run at the input rate (additions only),
+         * then 3 cascaded comb stages run at the output rate.
+         * Gives ~40 dB stopband rejection vs ~13 dB for simple averaging.
+         * No multiplications in the fast path — just additions. */
         if (src->decimation > 1) {
-            src->decim_i_accum += si;
-            src->decim_q_accum += sq;
+            /* Integrator stages (run at input rate) */
+            src->cic_int_i[0] += (double)si;
+            src->cic_int_q[0] += (double)sq;
+            src->cic_int_i[1] += src->cic_int_i[0];
+            src->cic_int_q[1] += src->cic_int_q[0];
+            src->cic_int_i[2] += src->cic_int_i[1];
+            src->cic_int_q[2] += src->cic_int_q[1];
             src->decim_counter++;
 
             if (src->decim_counter >= src->decimation) {
                 if (out_idx < max_samples) {
-                    i_buf[out_idx] = src->decim_i_accum / src->decimation;
-                    q_buf[out_idx] = src->decim_q_accum / src->decimation;
+                    /* Comb stages (run at output rate) */
+                    double ci, cq, tmp;
+                    ci = src->cic_int_i[2];
+                    cq = src->cic_int_q[2];
+
+                    tmp = ci;
+                    ci = ci - src->cic_comb_prev_i[0];
+                    src->cic_comb_prev_i[0] = tmp;
+                    tmp = cq;
+                    cq = cq - src->cic_comb_prev_q[0];
+                    src->cic_comb_prev_q[0] = tmp;
+
+                    tmp = ci;
+                    ci = ci - src->cic_comb_prev_i[1];
+                    src->cic_comb_prev_i[1] = tmp;
+                    tmp = cq;
+                    cq = cq - src->cic_comb_prev_q[1];
+                    src->cic_comb_prev_q[1] = tmp;
+
+                    tmp = ci;
+                    ci = ci - src->cic_comb_prev_i[2];
+                    src->cic_comb_prev_i[2] = tmp;
+                    tmp = cq;
+                    cq = cq - src->cic_comb_prev_q[2];
+                    src->cic_comb_prev_q[2] = tmp;
+
+                    /* Normalize by D^3 (decimation factor cubed) */
+                    double gain = (double)src->decimation * (double)src->decimation * (double)src->decimation;
+                    i_buf[out_idx] = (float)(ci / gain);
+                    q_buf[out_idx] = (float)(cq / gain);
                     out_idx++;
                 }
-                src->decim_i_accum = 0;
-                src->decim_q_accum = 0;
                 src->decim_counter = 0;
             }
         } else {
